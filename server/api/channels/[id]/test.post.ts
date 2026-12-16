@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm'
 import { GraphError, testConnection } from '../../../services/whatsapp/graph'
+import { testPage } from '../../../services/meta/graph'
 
 // "Tes koneksi" (FR-CHAN-01). Only a generic result goes back to the client (SEC-CHAN-2).
 export default defineEventHandler(async (event) => {
@@ -10,11 +11,15 @@ export default defineEventHandler(async (event) => {
   const [ch] = await db.select().from(schema.channels).where(and(eq(schema.channels.id, id), eq(schema.channels.workspaceId, user.workspaceId))).limit(1)
   if (!ch) throw createError({ statusCode: 404, statusMessage: 'Kanal tidak ditemukan' })
   if (ch.config.simulated) return { ok: true, displayPhone: ch.config.displayPhone ?? null, simulated: true }
+  if (ch.type === 'webchat') return { ok: true, displayPhone: null }
   if (!ch.accessTokenEnc) return { ok: false, message: 'Token belum diisi' }
 
   const cfg = useRuntimeConfig()
   try {
-    const r = await testConnection(decryptString(ch.accessTokenEnc, cfg.encryptionKey), cfg.meta.graphVersion, ch.externalId)
+    const token = decryptString(ch.accessTokenEnc, cfg.encryptionKey)
+    const r = ch.type === 'whatsapp'
+      ? await testConnection(token, cfg.meta.graphVersion, ch.externalId)
+      : { displayPhone: (await testPage(token, cfg.meta.graphVersion, ch.config.pageId ?? '')).name }
     await db.update(schema.channels).set({
       lastCheckedAt: new Date(), lastError: null, status: ch.status === 'error' ? 'active' : ch.status,
       config: { ...ch.config, displayPhone: r.displayPhone ?? ch.config.displayPhone }

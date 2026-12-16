@@ -51,7 +51,16 @@ export function waitedLabel(lastInboundAt: string, now = Date.now()) {
   return h < 24 ? `${h} jam` : `${Math.floor(h / 24)} hr`
 }
 
-const SOURCE_LABELS: Record<string, string> = { whatsapp: 'WhatsApp', webform: 'Form website', manual: 'Manual', import: 'Impor', instagram: 'Instagram', facebook: 'Facebook' }
+const SOURCE_LABELS: Record<string, string> = {
+  whatsapp: 'WhatsApp', webform: 'Form website', manual: 'Manual', import: 'Impor', instagram: 'Instagram', facebook: 'Facebook',
+  messenger: 'Messenger', lead_ads: 'Lead Ads', webchat: 'Chat website'
+}
+const CHANNEL_ICONS: Record<string, string> = {
+  whatsapp: 'i-simple-icons-whatsapp', instagram: 'i-simple-icons-instagram', messenger: 'i-simple-icons-messenger',
+  lead_ads: 'i-simple-icons-meta', webchat: 'i-lucide-message-square-text', webform: 'i-lucide-globe', manual: 'i-lucide-pencil'
+}
+/** Icon per channel. Brand glyphs use text tokens; colour is never the only signal (label beside/aria). */
+export const channelIcon = (channel?: string | null) => (channel && CHANNEL_ICONS[channel]) || 'i-lucide-message-circle'
 export function sourceLabel(channel?: string | null) {
   if (!channel) return '—'
   return SOURCE_LABELS[channel] ?? channel

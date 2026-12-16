@@ -6,7 +6,7 @@ import { publish } from './events'
 import { QUEUE, getQueue } from './queues'
 import type { FollowupJob } from './queues'
 import { createOutboundMessage, enqueueOutbound } from './outbound'
-import { fillVariables, isWindowOpen } from './window'
+import { canSendFreeText, fillVariables, supportsTemplates } from './window'
 
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000
 export const SEND_START_HOUR = 8
@@ -113,8 +113,8 @@ export async function runFollowupTask(ctx: ServiceCtx, job: FollowupJob) {
     }
 
     let template: typeof schema.messageTemplates.$inferSelect | undefined
-    if (!isWindowOpen(conv.lastInboundAt)) {
-      const [rule] = task.ruleId ? await tx.select().from(schema.followupRules).where(eq(schema.followupRules.id, task.ruleId)).limit(1) : []
+    if (!canSendFreeText(conv.channel, conv.lastInboundAt)) {
+      const [rule] = task.ruleId && supportsTemplates(conv.channel) ? await tx.select().from(schema.followupRules).where(eq(schema.followupRules.id, task.ruleId)).limit(1) : []
       if (rule?.templateId) [template] = await tx.select().from(schema.messageTemplates).where(eq(schema.messageTemplates.id, rule.templateId)).limit(1)
       if (!template?.approved) {
         // No approved template: turn into a reminder for the CS instead of failing silently.

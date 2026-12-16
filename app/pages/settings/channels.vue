@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import type { FormSubmitEvent } from '@nuxt/ui'
-import type { z } from 'zod'
 import { channelCreateSchema } from '#shared/schemas/inbox'
 
 definePageMeta({ permission: 'channels:manage' })
@@ -14,19 +12,94 @@ const MODES = [
   { label: 'AI otomatis', value: 'ai' }
 ]
 
+type ChannelType = 'whatsapp' | 'messenger' | 'instagram' | 'lead_ads' | 'webchat'
+const TYPES: { value: ChannelType, label: string, help: string }[] = [
+  { value: 'whatsapp', label: 'WhatsApp', help: 'Meta for Developers → WhatsApp → API Setup.' },
+  { value: 'messenger', label: 'Messenger', help: 'Page ID dan Page access token dari Meta Business Suite.' },
+  { value: 'instagram', label: 'Instagram DM', help: 'Halaman Facebook yang terhubung ke akun Instagram profesional.' },
+  { value: 'lead_ads', label: 'Lead Ads', help: 'Form iklan (Instant Form) dari halaman ini masuk otomatis sebagai lead.' },
+  { value: 'webchat', label: 'Chat widget', help: 'Widget chat untuk dipasang di website Anda.' }
+]
+const FIELDS: Record<ChannelType, string[]> = {
+  whatsapp: ['name', 'phoneNumberId', 'wabaId', 'accessToken', 'defaultMode'],
+  messenger: ['name', 'pageId', 'accessToken', 'defaultMode'],
+  instagram: ['name', 'pageId', 'igId', 'accessToken', 'defaultMode'],
+  lead_ads: ['name', 'pageId', 'accessToken'],
+  webchat: ['name', 'originsText', 'title', 'greeting', 'defaultMode']
+}
+const DEFAULT_NAMES: Record<ChannelType, string> = { whatsapp: 'WhatsApp Utama', messenger: 'Messenger', instagram: 'Instagram', lead_ads: 'Lead Ads', webchat: 'Chat Website' }
+
 const addOpen = ref(false)
-const form = reactive({ name: 'WhatsApp Utama', phoneNumberId: '', wabaId: '', accessToken: '', defaultMode: 'assist' as const })
-async function create(e: FormSubmitEvent<z.output<typeof channelCreateSchema>>) {
+const addType = ref<ChannelType>('whatsapp')
+const form = reactive({
+  name: 'WhatsApp Utama', phoneNumberId: '', wabaId: '', pageId: '', igId: '', accessToken: '',
+  originsText: '', title: '', greeting: '', defaultMode: 'assist' as 'ai' | 'assist' | 'human'
+})
+const has = (f: string) => FIELDS[addType.value].includes(f)
+const splitOrigins = (t: string) => t.split(/[\s,]+/).map(o => o.trim().replace(/\/$/, '')).filter(Boolean)
+/** Only the active type's fields: the server schemas are strict. */
+const payload = computed(() => {
+  const out: Record<string, unknown> = { type: addType.value }
+  for (const f of FIELDS[addType.value]) {
+    if (f === 'originsText') out.allowedOrigins = splitOrigins(form.originsText)
+    else if ((f === 'title' || f === 'greeting') && !form[f]) continue
+    else out[f] = form[f as keyof typeof form]
+  }
+  return out
+})
+function openAdd(type: ChannelType) {
+  addType.value = type
+  form.name = DEFAULT_NAMES[type]
+  form.defaultMode = type === 'webchat' ? 'assist' : form.defaultMode
+  addOpen.value = true
+}
+const parsedErrors = computed(() => {
+  const r = channelCreateSchema.safeParse(payload.value)
+  return r.success ? [] : r.error.issues.map(i => i.message)
+})
+const saving = ref(false)
+async function create() {
+  if (parsedErrors.value.length) return
+  saving.value = true
   try {
-    await $fetch('/api/channels', { method: 'POST', body: e.data })
+    await $fetch('/api/channels', { method: 'POST', body: payload.value })
     addOpen.value = false
     form.accessToken = ''
-    toast.add({ title: 'Kanal terhubung. Klik "Tes koneksi" untuk memastikan.', color: 'success' })
+    toast.add({ title: 'Kanal terhubung.', color: 'success' })
     await refresh()
   } catch (err) {
     toast.add({ title: errorMessage(err), color: 'error' })
+  } finally {
+    saving.value = false
   }
 }
+
+const siteOrigin = useRequestURL().origin
+const embedFor = (key: string) => `<script src="${siteOrigin}/widget.js" data-key="${key}" async></` + 'script>'
+async function copyEmbed(key: string) {
+  await navigator.clipboard.writeText(embedFor(key))
+  toast.add({ title: 'Kode disalin', color: 'success', icon: 'i-lucide-clipboard-check' })
+}
+type Ch = NonNullable<typeof channels.value>[number]
+const widgetFor = ref<Ch>()
+const widgetForm = reactive({ originsText: '', title: '', greeting: '' })
+function editWidget(c: Ch) {
+  widgetFor.value = c
+  widgetForm.originsText = c.allowedOrigins.join('\n')
+  widgetForm.title = c.title ?? ''
+  widgetForm.greeting = c.greeting ?? ''
+}
+async function saveWidget() {
+  if (!widgetFor.value) return
+  await patch(widgetFor.value.id, { allowedOrigins: splitOrigins(widgetForm.originsText), title: widgetForm.title, greeting: widgetForm.greeting })
+  widgetFor.value = undefined
+}
+function subtitle(c: Ch) {
+  if (c.type === 'whatsapp') return c.displayPhone ?? `ID ${c.externalId}`
+  if (c.type === 'webchat') return c.allowedOrigins.length ? c.allowedOrigins.join(', ') : 'Belum ada domain diizinkan'
+  return `${c.pageName ?? 'Halaman'} · ID ${c.pageId ?? c.externalId}`
+}
+const typeLabel = (t: string) => TYPES.find(x => x.value === t)?.label ?? t
 
 const testing = ref<string>()
 async function test(id: string) {
@@ -82,17 +155,22 @@ async function simSend() {
   <div class="space-y-6">
     <UPageCard
       title="Kanal pesan"
-      description="Hubungkan nomor WhatsApp Business (Cloud API) agar chat pelanggan masuk ke Inbox."
+      description="Hubungkan WhatsApp, Instagram, Messenger, Lead Ads, dan chat widget website agar semua pesan masuk ke satu Inbox."
       variant="naked"
       orientation="horizontal"
     >
-      <UButton
-        icon="i-simple-icons-whatsapp"
-        class="w-fit lg:ms-auto"
-        @click="addOpen = true"
+      <UDropdownMenu
+        :items="TYPES.map(t => ({ label: t.label, icon: channelIcon(t.value), onSelect: () => openAdd(t.value) }))"
+        :content="{ align: 'end' }"
       >
-        Hubungkan WhatsApp
-      </UButton>
+        <UButton
+          icon="i-lucide-plus"
+          trailing-icon="i-lucide-chevron-down"
+          class="w-fit lg:ms-auto"
+        >
+          Hubungkan kanal
+        </UButton>
+      </UDropdownMenu>
     </UPageCard>
 
     <UPageCard
@@ -101,15 +179,23 @@ async function simSend() {
       variant="outline"
     >
       <div class="flex flex-wrap items-start gap-4">
-        <div class="size-10 rounded-lg bg-success/10 flex items-center justify-center">
+        <div class="size-10 rounded-lg bg-primary/10 flex items-center justify-center">
           <UIcon
-            name="i-simple-icons-whatsapp"
-            class="size-5 text-success"
+            :name="channelIcon(c.type)"
+            class="size-5 text-primary"
           />
         </div>
         <div class="flex-1 min-w-48">
           <p class="font-semibold text-highlighted">
             {{ c.name }}
+            <UBadge
+              color="neutral"
+              variant="outline"
+              size="sm"
+              class="ms-1"
+            >
+              {{ typeLabel(c.type) }}
+            </UBadge>
             <UBadge
               v-if="c.simulated"
               color="warning"
@@ -121,10 +207,10 @@ async function simSend() {
             </UBadge>
           </p>
           <p class="text-sm text-muted">
-            {{ c.displayPhone ?? `ID ${c.externalId}` }}
+            {{ subtitle(c) }}
           </p>
           <p class="text-xs text-muted mt-1">
-            Token: {{ c.simulated ? 'tidak perlu' : c.tokenConfigured ? 'tersimpan terenkripsi' : 'belum diisi' }}
+            Token: {{ c.simulated || c.type === 'webchat' ? 'tidak perlu' : c.tokenConfigured ? 'tersimpan terenkripsi' : 'belum diisi' }}
             · Dicek: {{ fmtDateTime(c.lastCheckedAt) }}
           </p>
         </div>
@@ -137,6 +223,7 @@ async function simSend() {
       </div>
       <div class="flex flex-wrap items-center gap-2 mt-4">
         <USelect
+          v-if="c.type !== 'lead_ads'"
           :model-value="c.defaultMode"
           :items="MODES"
           size="sm"
@@ -145,6 +232,7 @@ async function simSend() {
           @update:model-value="(v) => patch(c.id, { defaultMode: v })"
         />
         <UButton
+          v-if="c.type !== 'webchat'"
           size="sm"
           color="neutral"
           variant="outline"
@@ -155,7 +243,17 @@ async function simSend() {
           Tes koneksi
         </UButton>
         <UButton
-          v-if="!c.simulated"
+          v-if="c.type === 'webchat'"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-settings-2"
+          @click="editWidget(c)"
+        >
+          Atur widget
+        </UButton>
+        <UButton
+          v-if="!c.simulated && c.type !== 'webchat'"
           size="sm"
           color="neutral"
           variant="outline"
@@ -173,6 +271,25 @@ async function simSend() {
           {{ c.status === 'disabled' ? 'Aktifkan' : 'Nonaktifkan' }}
         </UButton>
       </div>
+      <div
+        v-if="c.type === 'webchat'"
+        class="mt-4 space-y-2"
+      >
+        <p class="text-sm text-muted">
+          Tempel kode ini sebelum tag penutup body di website Anda:
+        </p>
+        <div class="flex items-start gap-2">
+          <code class="flex-1 text-xs font-mono bg-elevated rounded-md p-3 break-all">{{ embedFor(c.externalId) }}</code>
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-copy"
+            aria-label="Salin kode"
+            @click="copyEmbed(c.externalId)"
+          />
+        </div>
+      </div>
     </UPageCard>
 
     <UPageCard
@@ -182,7 +299,7 @@ async function simSend() {
       <UEmpty
         icon="i-lucide-unplug"
         title="Belum ada kanal"
-        description="Hubungkan WhatsApp Business untuk mulai menerima chat."
+        description="Hubungkan WhatsApp, Instagram, Messenger, atau pasang chat widget untuk mulai menerima chat."
       />
     </UPageCard>
 
@@ -234,29 +351,24 @@ async function simSend() {
 
     <UModal
       v-model:open="addOpen"
-      title="Hubungkan WhatsApp Cloud API"
-      description="Ambil data ini dari Meta for Developers → WhatsApp → API Setup. Token disimpan terenkripsi dan tidak bisa dilihat lagi."
+      :title="`Hubungkan ${typeLabel(addType)}`"
+      :description="`${TYPES.find(t => t.value === addType)?.help ?? ''} Token disimpan terenkripsi dan tidak bisa dilihat lagi.`"
     >
       <template #body>
-        <UForm
+        <form
           id="channel-form"
-          :schema="channelCreateSchema"
-          :state="form"
           class="space-y-4"
-          @submit="create"
+          @submit.prevent="create"
         >
-          <UFormField
-            label="Nama kanal"
-            name="name"
-          >
+          <UFormField label="Nama kanal">
             <UInput
               v-model="form.name"
               class="w-full"
             />
           </UFormField>
           <UFormField
+            v-if="has('phoneNumberId')"
             label="Phone number ID"
-            name="phoneNumberId"
           >
             <UInput
               v-model="form.phoneNumberId"
@@ -265,8 +377,8 @@ async function simSend() {
             />
           </UFormField>
           <UFormField
+            v-if="has('wabaId')"
             label="WhatsApp Business Account ID"
-            name="wabaId"
           >
             <UInput
               v-model="form.wabaId"
@@ -275,8 +387,29 @@ async function simSend() {
             />
           </UFormField>
           <UFormField
-            label="Access token (System User, permanen)"
-            name="accessToken"
+            v-if="has('pageId')"
+            label="Facebook Page ID"
+          >
+            <UInput
+              v-model="form.pageId"
+              inputmode="numeric"
+              class="w-full font-mono"
+            />
+          </UFormField>
+          <UFormField
+            v-if="has('igId')"
+            label="Instagram account ID"
+            help="ID akun Instagram profesional yang terhubung ke halaman di atas."
+          >
+            <UInput
+              v-model="form.igId"
+              inputmode="numeric"
+              class="w-full font-mono"
+            />
+          </UFormField>
+          <UFormField
+            v-if="has('accessToken')"
+            :label="addType === 'whatsapp' ? 'Access token (System User, permanen)' : 'Page access token (permanen)'"
           >
             <PasswordInput
               v-model="form.accessToken"
@@ -284,8 +417,40 @@ async function simSend() {
             />
           </UFormField>
           <UFormField
+            v-if="has('originsText')"
+            label="Domain website yang diizinkan"
+            help="Satu per baris, contoh: https://bekamhomecare.id. Widget hanya bisa dipasang di domain ini."
+          >
+            <UTextarea
+              v-model="form.originsText"
+              :rows="2"
+              class="w-full font-mono"
+            />
+          </UFormField>
+          <UFormField
+            v-if="has('title')"
+            label="Judul widget (opsional)"
+          >
+            <UInput
+              v-model="form.title"
+              placeholder="Chat dengan kami"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            v-if="has('greeting')"
+            label="Sapaan pembuka (opsional)"
+          >
+            <UTextarea
+              v-model="form.greeting"
+              :rows="2"
+              placeholder="Halo! Ada yang bisa kami bantu?"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            v-if="has('defaultMode')"
             label="Mode default"
-            name="defaultMode"
           >
             <USelect
               v-model="form.defaultMode"
@@ -293,13 +458,61 @@ async function simSend() {
               class="w-full"
             />
           </UFormField>
-        </UForm>
+          <UAlert
+            v-if="parsedErrors.length && (form.accessToken || form.originsText || form.pageId || form.phoneNumberId)"
+            color="warning"
+            variant="subtle"
+            icon="i-lucide-info"
+            :description="parsedErrors[0]"
+          />
+        </form>
       </template>
       <template #footer>
         <UButton
           type="submit"
           form="channel-form"
+          :loading="saving"
+          :disabled="parsedErrors.length > 0"
         >
+          Simpan
+        </UButton>
+      </template>
+    </UModal>
+
+    <UModal
+      :open="!!widgetFor"
+      title="Atur chat widget"
+      @update:open="(v) => !v && (widgetFor = undefined)"
+    >
+      <template #body>
+        <div class="space-y-4">
+          <UFormField
+            label="Domain website yang diizinkan"
+            help="Satu per baris."
+          >
+            <UTextarea
+              v-model="widgetForm.originsText"
+              :rows="3"
+              class="w-full font-mono"
+            />
+          </UFormField>
+          <UFormField label="Judul widget">
+            <UInput
+              v-model="widgetForm.title"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Sapaan pembuka">
+            <UTextarea
+              v-model="widgetForm.greeting"
+              :rows="2"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+      </template>
+      <template #footer>
+        <UButton @click="saveWidget">
           Simpan
         </UButton>
       </template>

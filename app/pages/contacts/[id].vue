@@ -255,7 +255,7 @@ const leadStatus = (s: string) => (s === 'won' ? { label: 'Closing', color: 'suc
             >
               <div class="flex items-center gap-2">
                 <UIcon
-                  :name="c.channel === 'whatsapp' ? 'i-simple-icons-whatsapp' : 'i-lucide-message-circle'"
+                  :name="channelIcon(c.channel)"
                   class="size-4 text-muted"
                 />
                 <span class="text-sm text-default">{{ sourceLabel(c.channel) }}</span>

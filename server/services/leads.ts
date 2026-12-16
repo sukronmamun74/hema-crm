@@ -11,6 +11,16 @@ export interface LeadSource {
   referral?: Record<string, string> | null
   utm?: Record<string, string> | null
   form?: string
+  /** Ad attribution (FR-RPT-10): from Lead Ads, or a Click-to-WhatsApp / Messenger ad referral. */
+  ads?: { campaignId?: string | null, campaignName?: string | null, adsetId?: string | null, adId?: string | null, adName?: string | null, formId?: string | null } | null
+}
+
+/** Ad attribution from a CTWA (WhatsApp) or Messenger/Instagram ad referral. */
+export function adsFromReferral(ref: Record<string, string> | null | undefined): LeadSource['ads'] {
+  if (!ref) return null
+  if (ref.source_type === 'ad' && ref.source_id) return { adId: ref.source_id, adName: ref.headline ?? null }
+  if (ref.ad_id) return { adId: ref.ad_id }
+  return null
 }
 
 /**

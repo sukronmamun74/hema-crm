@@ -9,6 +9,7 @@ import { OUTBOUND_ATTEMPTS, QUEUE, getQueue } from './queues'
 import type { OutboundJob, SimStatusJob } from './queues'
 import { waId } from './phone'
 import { GraphError, sendTemplate, sendText } from './whatsapp/graph'
+import { sendPageText } from './meta/graph'
 import { isWindowOpen } from './window'
 
 export const MAX_TEXT = 4096
@@ -86,8 +87,8 @@ export async function deliverOutbound(ctx: ServiceCtx, job: OutboundJob, isLastA
     if (m.isInternalNote) return fail('internal_note')
     // Re-checked at send time, not only when queued (SEC-CONT-5, SEC-INBOX-5).
     if (k.optOutAt) return fail('opt_out')
-    if (!m.templateName && !isWindowOpen(c.lastInboundAt)) return fail('window_closed')
-    if (!k.phoneE164) return fail('no_phone')
+    // Website chat has no provider window; WhatsApp/Messenger/Instagram allow free text for 24 h.
+    if (c.channel !== 'webchat' && !m.templateName && !isWindowOpen(c.lastInboundAt)) return fail('window_closed')
     if (!c.channelId) return fail('no_channel')
     const [ch] = await tx.select().from(schema.channels).where(eq(schema.channels.id, c.channelId)).limit(1)
     if (!ch || ch.workspaceId !== job.workspaceId || ch.status !== 'active') return fail('channel_inactive')
@@ -97,11 +98,21 @@ export async function deliverOutbound(ctx: ServiceCtx, job: OutboundJob, isLastA
     if (simulated) {
       if (ctx.config.production) return fail('simulated_channel_in_production')
       wamid = `wamid.SIM.${randomUUID()}`
+    } else if (ch.type === 'webchat') {
+      // Delivered by the visitor's widget polling our API; nothing leaves the server.
+      wamid = `webchat.${randomUUID()}`
     } else {
       if (!ch.accessTokenEnc) return fail('no_token')
       const token = decryptString(ch.accessTokenEnc, ctx.config.encryptionKey)
       try {
-        if (m.templateName) {
+        if (ch.type === 'messenger' || ch.type === 'instagram') {
+          const recipient = ch.type === 'messenger' ? k.psid : k.igId
+          if (!recipient || !ch.config.pageId) return fail('no_recipient')
+          if (m.templateName) return fail('template_not_supported')
+          wamid = await sendPageText(token, ctx.config.graphVersion, ch.config.pageId, recipient, m.body ?? '')
+        } else if (!k.phoneE164) {
+          return fail('no_phone')
+        } else if (m.templateName) {
           const [name, language] = m.templateName.split(':')
           wamid = await sendTemplate(token, ctx.config.graphVersion, ch.externalId, waId(k.phoneE164), name!, language ?? 'id', m.templateParams ?? [])
         } else {
@@ -109,7 +120,7 @@ export async function deliverOutbound(ctx: ServiceCtx, job: OutboundJob, isLastA
         }
       } catch (err) {
         if (err instanceof GraphError) {
-          ctx.log.warn({ status: err.status, code: err.code, messageId: m.id }, 'whatsapp send failed')
+          ctx.log.warn({ status: err.status, code: err.code, messageId: m.id, channel: ch.type }, 'send failed')
           if (err.retryable && !isLastAttempt) throw err
           return fail(`graph_${err.code}`)
         }

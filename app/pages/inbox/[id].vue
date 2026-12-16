@@ -52,7 +52,7 @@ const conv = computed(() => detail.value?.conversation)
 const contact = computed(() => detail.value?.contact)
 const now = ref(Date.now())
 useIntervalFn(() => (now.value = Date.now()), 30_000)
-const windowOpen = computed(() => !!conv.value?.lastInboundAt && now.value - new Date(conv.value.lastInboundAt).getTime() < 24 * 3600_000)
+const windowOpen = computed(() => conv.value?.channel === 'webchat' || (!!conv.value?.lastInboundAt && now.value - new Date(conv.value.lastInboundAt).getTime() < 24 * 3600_000))
 
 async function update(body: Record<string, unknown>, okMsg: string) {
   try {
@@ -229,6 +229,7 @@ const groups = computed(() => {
             :window-open="windowOpen"
             :opted-out="!!contact.optOutAt"
             :contact-name="contact.name"
+            :channel="conv.channel"
             @sent="refreshMessages().then(scrollToBottom)"
           />
         </div>

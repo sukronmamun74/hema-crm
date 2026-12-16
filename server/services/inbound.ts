@@ -10,12 +10,13 @@ import { publish } from './events'
 import type { DomainEvent } from './events'
 import { cancelContactFollowups, enqueueFollowups } from './followup'
 import type { ScheduledTask } from './followup'
-import { ensureLead } from './leads'
+import { adsFromReferral, ensureLead } from './leads'
 import { applyStatus } from './outbound'
 import { normalizePhone } from './phone'
 import { putObject, sniffMime } from './storage'
 import { GraphError, downloadMedia } from './whatsapp/graph'
-import type { InboundMessageItem, StatusItem, WebhookItem } from './whatsapp/payload'
+import type { InboundMessageItem, LeadgenItem, StatusItem, WebhookItem } from './whatsapp/payload'
+import { downloadAttachment, fetchLead, fetchSenderName } from './meta/graph'
 import { isOptOutMessage } from './window'
 
 /** Find or reopen the conversation for a contact on a channel (FR-INBOX-11). */
@@ -39,18 +40,33 @@ async function openConversation(tx: AppTx, ws: string, contactId: string, channe
   return { conv: existing!, reopened: false }
 }
 
-async function fetchMedia(ctx: ServiceCtx, channel: typeof schema.channels.$inferSelect, item: InboundMessageItem) {
-  if (!item.media) return null
+type Channel = typeof schema.channels.$inferSelect
+type IngestResult = { events: DomainEvent[], tasks: ScheduledTask[], ai: AiJob[] }
+const EMPTY = (): IngestResult => ({ events: [], tasks: [], ai: [] })
+
+function channelToken(ctx: ServiceCtx, channel: Channel) {
+  if (!channel.accessTokenEnc) throw new GraphError(401, 'no_token', false)
+  return decryptString(channel.accessTokenEnc, ctx.config.encryptionKey)
+}
+
+async function fetchMedia(ctx: ServiceCtx, channel: Channel, item: InboundMessageItem) {
+  if (!item.media && !item.mediaUrl) return null
   if (channel.config.simulated) return null // simulator sends no real media
   try {
-    if (!channel.accessTokenEnc) throw new GraphError(401, 'no_token', false)
-    const token = decryptString(channel.accessTokenEnc, ctx.config.encryptionKey)
-    const { data, declaredMime } = await downloadMedia(token, ctx.config.graphVersion, item.media.id)
-    const mime = sniffMime(data, declaredMime ?? item.media.mime)
+    let data: Buffer
+    let declared: string | null = null
+    if (item.mediaUrl) {
+      data = await downloadAttachment(item.mediaUrl.url)
+    } else {
+      const r = await downloadMedia(channelToken(ctx, channel), ctx.config.graphVersion, item.media!.id)
+      data = r.data
+      declared = r.declaredMime ?? item.media!.mime
+    }
+    const mime = sniffMime(data, declared)
     if (!mime) return { error: 'media_type_not_allowed' as const }
     const key = randomUUID()
     await putObject(ctx.config.storage, key, data, mime)
-    return { key, mime, size: data.length, name: item.media.filename?.replace(/[^\w.\- ]/g, '_').slice(0, 120) ?? null }
+    return { key, mime, size: data.length, name: item.media?.filename?.replace(/[^\w.\- ]/g, '_').slice(0, 120) ?? null }
   } catch (err) {
     ctx.log.warn({ err: err instanceof Error ? err.message : 'unknown', wamid: item.wamid }, 'media download failed')
     if (err instanceof GraphError && err.retryable) throw err
@@ -58,21 +74,51 @@ async function fetchMedia(ctx: ServiceCtx, channel: typeof schema.channels.$infe
   }
 }
 
-async function handleMessage(ctx: ServiceCtx, ws: string, channel: typeof schema.channels.$inferSelect, item: InboundMessageItem) {
+const IDENTITY_COLUMN = {
+  phone: schema.contacts.phoneE164,
+  ig: schema.contacts.igId,
+  psid: schema.contacts.psid,
+  visitor: schema.contacts.visitorId
+} as const
+const IDENTITY_FIELD = { phone: 'phoneE164', ig: 'igId', psid: 'psid', visitor: 'visitorId' } as const
+
+/** Contact identity: the phone on WhatsApp, the scoped user id on Messenger/Instagram, the visitor id on webchat. */
+function identityOf(item: InboundMessageItem) {
+  if (item.identity) return { kind: item.identity.kind, value: item.identity.value }
   const phone = normalizePhone(item.from)
-  if (!phone) {
-    ctx.log.warn({ wamid: item.wamid }, 'inbound message with invalid phone dropped')
-    return { events: [] as DomainEvent[], tasks: [] as ScheduledTask[], ai: [] as AiJob[] }
+  return phone ? { kind: 'phone' as const, value: phone } : null
+}
+
+async function senderName(ctx: ServiceCtx, ws: string, channel: Channel, id: { kind: keyof typeof IDENTITY_COLUMN, value: string }) {
+  if ((id.kind !== 'psid' && id.kind !== 'ig') || channel.config.simulated) return null
+  const existing = await inWorkspace(ctx.db, ws, tx => tx.select({ name: schema.contacts.name }).from(schema.contacts)
+    .where(eq(IDENTITY_COLUMN[id.kind], id.value)).limit(1))
+  if (existing[0]?.name) return null
+  try {
+    return await fetchSenderName(channelToken(ctx, channel), ctx.config.graphVersion, id.value, id.kind)
+  } catch {
+    return null // privacy settings or missing permission; the CS can fill the name in
   }
-  // Download before the transaction: network I/O must not hold a DB transaction open.
+}
+
+/** Store one inbound message: contact, conversation, message, opt-out, auto-lead (FR-LEAD-01). */
+export async function ingestMessage(ctx: ServiceCtx, ws: string, channel: Channel, item: InboundMessageItem): Promise<IngestResult> {
+  const identity = identityOf(item)
+  if (!identity) {
+    ctx.log.warn({ wamid: item.wamid }, 'inbound message with invalid sender dropped')
+    return EMPTY()
+  }
+  // Network I/O before the transaction: it must not hold a DB transaction open.
   const media = await fetchMedia(ctx, channel, item)
+  const profileName = item.profileName ?? await senderName(ctx, ws, channel, identity)
   const at = new Date(item.timestamp * 1000)
 
   return inWorkspace(ctx.db, ws, async (tx) => {
     const events: DomainEvent[] = []
-    const [contact] = await tx.insert(schema.contacts).values({ workspaceId: ws, phoneE164: phone, name: item.profileName })
+    const column = IDENTITY_COLUMN[identity.kind]
+    const [contact] = await tx.insert(schema.contacts).values({ workspaceId: ws, [IDENTITY_FIELD[identity.kind]]: identity.value, name: profileName })
       .onConflictDoUpdate({
-        target: [schema.contacts.workspaceId, schema.contacts.phoneE164],
+        target: [schema.contacts.workspaceId, column],
         set: { name: sql`coalesce(${schema.contacts.name}, excluded.name)`, updatedAt: new Date() }
       }).returning()
     const { conv } = await openConversation(tx, ws, contact!.id, channel)
@@ -91,7 +137,7 @@ async function handleMessage(ctx: ServiceCtx, ws: string, channel: typeof schema
       ...(media && 'error' in media ? { error: media.error } : {}),
       ...(item.media && !media ? { error: 'media_not_available' } : {})
     }).onConflictDoNothing({ target: [schema.messages.workspaceId, schema.messages.providerMessageId] }).returning()
-    if (!msg) return { events, tasks: [] as ScheduledTask[], ai: [] as AiJob[] } // duplicate delivery (SEC-WH-3)
+    if (!msg) return { events, tasks: [], ai: [] } // duplicate delivery (SEC-WH-3)
 
     // Use the later of stored/new timestamps (Meta can deliver out of order).
     await tx.update(schema.conversations).set({
@@ -125,7 +171,7 @@ async function handleMessage(ctx: ServiceCtx, ws: string, channel: typeof schema
         workspaceId: ws,
         contactId: contact!.id,
         title: item.referral?.headline ?? null,
-        source: { channel: channel.type, referral: item.referral }
+        source: { channel: channel.type, referral: item.referral, ads: adsFromReferral(item.referral) }
       })
       tasks = res.tasks
       if (res.created) {
@@ -150,6 +196,63 @@ async function handleStatus(ctx: ServiceCtx, ws: string, item: StatusItem) {
   })
 }
 
+const LEAD_FIELD_LABELS: Record<string, string> = { full_name: 'nama', phone_number: 'nomor', email: 'email', city: 'kota' }
+
+/** Lead Ads (FR-CHAN-06): fetch the submission, upsert the contact, create an attributed lead. */
+async function handleLeadgen(ctx: ServiceCtx, ws: string, channel: Channel, item: LeadgenItem): Promise<IngestResult> {
+  if (channel.config.simulated) return EMPTY()
+  const lead = await fetchLead(channelToken(ctx, channel), ctx.config.graphVersion, item.leadgenId)
+  const f = lead.fields
+  const name = (f.full_name || [f.first_name, f.last_name].filter(Boolean).join(' ') || null)?.slice(0, 120) ?? null
+  const phone = normalizePhone(f.phone_number ?? f.phone ?? null)
+  const email = f.email && /^[^\s@]{1,64}@[^\s@]{1,190}$/.test(f.email) ? f.email.toLowerCase() : null
+  if (!phone && !email) {
+    ctx.log.warn({ leadgenId: item.leadgenId }, 'lead ads submission without phone or email dropped')
+    return EMPTY()
+  }
+  const answers = Object.fromEntries(Object.entries(f).filter(([k]) => !['full_name', 'first_name', 'last_name', 'phone_number', 'phone', 'email'].includes(k)))
+
+  return inWorkspace(ctx.db, ws, async (tx) => {
+    // Existing contacts are never modified by an external form (same rule as the web form).
+    let [contact] = phone
+      ? await tx.select().from(schema.contacts).where(eq(schema.contacts.phoneE164, phone)).limit(1)
+      : await tx.select().from(schema.contacts).where(eq(schema.contacts.email, email!)).limit(1)
+    if (!contact) {
+      ;[contact] = await tx.insert(schema.contacts).values({ workspaceId: ws, phoneE164: phone, email, name, optInAt: new Date() })
+        .onConflictDoNothing().returning()
+      if (!contact) [contact] = await tx.select().from(schema.contacts).where(eq(schema.contacts.phoneE164, phone!)).limit(1)
+    }
+    const ads = { campaignId: lead.campaignId, campaignName: lead.campaignName, adsetId: lead.adsetId, adId: lead.adId ?? item.adId, adName: lead.adName, formId: lead.formId ?? item.formId }
+    const res = await ensureLead(tx, {
+      workspaceId: ws,
+      contactId: contact!.id,
+      title: lead.campaignName ? `Lead Ads: ${lead.campaignName}`.slice(0, 160) : 'Lead Ads',
+      source: { channel: 'lead_ads', ads }
+    })
+    await tx.insert(schema.activities).values({
+      workspaceId: ws, actorType: 'contact', actorId: contact!.id, verb: 'lead.form_submitted', objectType: 'lead', objectId: res.lead?.id ?? contact!.id,
+      meta: { form: 'lead_ads', formId: ads.formId, answers: Object.fromEntries(Object.entries(answers).map(([k, v]) => [LEAD_FIELD_LABELS[k] ?? k, v])) }
+    })
+    const events: DomainEvent[] = res.lead ? [{ type: 'lead.updated', workspaceId: ws, leadId: res.lead.id }] : []
+    return { events, tasks: res.tasks, ai: res.created ? [{ kind: 'intake', workspaceId: ws, leadId: res.lead!.id }] : [] }
+  })
+}
+
+/** After commit: queue follow-ups, publish realtime events, queue AI (best effort). */
+export async function finishIngest(ctx: ServiceCtx, ws: string, result: IngestResult) {
+  if (result.tasks.length) await enqueueFollowups(ctx, ws, result.tasks)
+  for (const e of result.events) await publish(ctx.redis, e)
+  if (!ctx.config.ai.apiKey) return
+  for (const j of result.ai) {
+    // AI is best effort: a queue error must not fail the already-stored message.
+    const queued = await enqueueAi(ctx, j).catch((err: Error) => {
+      ctx.log.warn({ err: err.message, kind: j.kind }, 'ai enqueue failed')
+      return false
+    })
+    if (!queued) ctx.log.info({ kind: j.kind }, 'ai job skipped (quota or error)')
+  }
+}
+
 /** BullMQ inbound handler: processes one stored webhook item (FR-CHAN-03, FR-LEAD-01). */
 export async function processInboundEvent(ctx: ServiceCtx, eventId: string) {
   const [ev] = await ctx.db.select().from(schema.webhookEvents).where(eq(schema.webhookEvents.id, eventId)).limit(1)
@@ -159,21 +262,12 @@ export async function processInboundEvent(ctx: ServiceCtx, eventId: string) {
   const item = ev.payload as WebhookItem
   try {
     const result = item.kind === 'message'
-      ? await handleMessage(ctx, ev.workspaceId, channel, item)
-      : { events: await handleStatus(ctx, ev.workspaceId, item), tasks: [], ai: [] }
+      ? await ingestMessage(ctx, ev.workspaceId, channel, item)
+      : item.kind === 'leadgen'
+        ? await handleLeadgen(ctx, ev.workspaceId, channel, item)
+        : { events: await handleStatus(ctx, ev.workspaceId, item), tasks: [], ai: [] }
     await ctx.db.update(schema.webhookEvents).set({ processedAt: new Date(), error: null }).where(eq(schema.webhookEvents.id, ev.id))
-    if (result.tasks.length) await enqueueFollowups(ctx, ev.workspaceId, result.tasks)
-    for (const e of result.events) await publish(ctx.redis, e)
-    if (ctx.config.ai.apiKey) {
-      for (const j of result.ai) {
-        // AI is best effort: a queue error must not fail the already-stored message.
-        const queued = await enqueueAi(ctx, j).catch((err: Error) => {
-          ctx.log.warn({ err: err.message, kind: j.kind }, 'ai enqueue failed')
-          return false
-        })
-        if (!queued) ctx.log.info({ kind: j.kind }, 'ai job skipped (quota or error)')
-      }
-    }
+    await finishIngest(ctx, ev.workspaceId, result)
   } catch (err) {
     await ctx.db.update(schema.webhookEvents).set({ error: err instanceof Error ? err.message.slice(0, 200) : 'error' }).where(eq(schema.webhookEvents.id, ev.id))
     throw err

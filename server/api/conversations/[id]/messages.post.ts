@@ -2,7 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm'
 import { sendMessageSchema } from '#shared/schemas/inbox'
 import { createOutboundMessage, enqueueOutbound } from '../../../services/outbound'
 import { publish } from '../../../services/events'
-import { isWindowOpen } from '../../../services/window'
+import { canSendFreeText, supportsTemplates } from '../../../services/window'
 
 // FR-INBOX-04/05/10: send text or template, or add an internal note.
 export default defineEventHandler(async (event) => {
@@ -24,8 +24,8 @@ export default defineEventHandler(async (event) => {
     const [contact] = await tx.select().from(schema.contacts).where(eq(schema.contacts.id, conv.contactId)).limit(1)
     if (contact?.optOutAt) throw createError({ statusCode: 422, statusMessage: 'Pelanggan sudah berhenti berlangganan (opt-out)' })
     if (body.kind === 'text') {
-      if (!isWindowOpen(conv.lastInboundAt)) {
-        throw createError({ statusCode: 422, statusMessage: 'Sudah lewat 24 jam sejak pesan terakhir pelanggan. Gunakan template.' })
+      if (!canSendFreeText(conv.channel, conv.lastInboundAt)) {
+        throw createError({ statusCode: 422, statusMessage: supportsTemplates(conv.channel) ? 'Sudah lewat 24 jam sejak pesan terakhir pelanggan. Gunakan template.' : 'Sudah lewat 24 jam sejak pesan terakhir pelanggan; kanal ini tidak bisa dikirimi pesan sampai pelanggan membalas.' })
       }
       const message = await createOutboundMessage(tx, { workspaceId: user.workspaceId, conversationId: conv.id, senderType: 'user', senderUserId: user.id, body: body.body })
       if (body.aiRunId) {
@@ -38,6 +38,7 @@ export default defineEventHandler(async (event) => {
       }
       return { message, conv }
     }
+    if (!supportsTemplates(conv.channel)) throw createError({ statusCode: 422, statusMessage: 'Template hanya untuk WhatsApp' })
     const [tpl] = await tx.select().from(schema.messageTemplates)
       .where(and(eq(schema.messageTemplates.id, body.templateId), eq(schema.messageTemplates.approved, true))).limit(1)
     if (!tpl) throw createError({ statusCode: 422, statusMessage: 'Template tidak ditemukan atau belum disetujui' })

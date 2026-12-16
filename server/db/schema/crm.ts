@@ -28,6 +28,8 @@ export const contacts = pgTable('contacts', {
   email: text('email'),
   igId: text('ig_id'),
   psid: text('psid'),
+  /** Anonymous website chat visitor (FR-CHAN-08); random, issued by the widget session. */
+  visitorId: text('visitor_id'),
   tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
   notes: text('notes'),
   optInAt: timestamp('opt_in_at', { withTimezone: true }),
@@ -38,8 +40,25 @@ export const contacts = pgTable('contacts', {
   deletedAt: deletedAt()
 }, t => [
   uniqueIndex('contacts_ws_phone_uq').on(t.workspaceId, t.phoneE164),
+  uniqueIndex('contacts_ws_ig_uq').on(t.workspaceId, t.igId),
+  uniqueIndex('contacts_ws_psid_uq').on(t.workspaceId, t.psid),
+  uniqueIndex('contacts_ws_visitor_uq').on(t.workspaceId, t.visitorId),
   index('contacts_ws_email_idx').on(t.workspaceId, t.email)
 ])
+
+export interface ChannelConfig {
+  // WhatsApp
+  wabaId?: string
+  displayPhone?: string
+  simulated?: boolean
+  // Messenger / Instagram / Lead Ads: the Facebook Page that owns the token
+  pageId?: string
+  pageName?: string
+  // Website chat widget (FR-CHAN-08)
+  allowedOrigins?: string[]
+  title?: string
+  greeting?: string
+}
 
 /**
  * A connected messaging account (FR-CHAN-01). Secrets live only in `accessTokenEnc`
@@ -50,9 +69,12 @@ export const channels = pgTable('channels', {
   workspaceId: ws(),
   type: channelTypeEnum('type').notNull(),
   name: text('name').notNull(),
-  /** WhatsApp: phone_number_id (unique: routes inbound webhooks to this channel). */
+  /**
+   * Routing key for inbound webhooks, unique per type: WhatsApp phone_number_id, Messenger/Lead Ads
+   * page id, Instagram account id, or the public widget key for webchat.
+   */
   externalId: text('external_id').notNull(),
-  config: jsonb('config').$type<{ wabaId?: string, displayPhone?: string, simulated?: boolean }>().notNull().default(sql`'{}'::jsonb`),
+  config: jsonb('config').$type<ChannelConfig>().notNull().default(sql`'{}'::jsonb`),
   accessTokenEnc: text('access_token_enc'),
   status: channelStatusEnum('status').notNull().default('active'),
   defaultMode: conversationModeEnum('default_mode').notNull().default('assist'),

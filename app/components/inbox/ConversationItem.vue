@@ -37,9 +37,10 @@ const sla = computed(() => props.item.status === 'open' ? slaState(props.item.la
           :class="item.unreadCount ? 'font-semibold text-highlighted' : 'font-medium text-toned'"
         >{{ contactLabel(item.contact) }}</span>
         <UIcon
-          name="i-simple-icons-whatsapp"
-          class="size-3.5 text-success shrink-0"
-          aria-label="WhatsApp"
+          :name="channelIcon(item.channel)"
+          class="size-3.5 shrink-0"
+          :class="item.channel === 'whatsapp' ? 'text-success' : 'text-muted'"
+          :aria-label="sourceLabel(item.channel)"
         />
         <span class="ms-auto text-xs text-muted shrink-0">{{ fmtListTime(item.lastMessageAt) }}</span>
       </div>

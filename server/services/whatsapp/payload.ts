@@ -1,8 +1,15 @@
 // Turns a (signature-verified) WhatsApp webhook payload into flat items, one per message or
 // status, so each gets its own idempotency key (SEC-WH-3). Unknown shapes are skipped.
 
+/** How the sender is identified on non-WhatsApp channels (WhatsApp uses `from` as the phone). */
+export interface SenderIdentity {
+  kind: 'ig' | 'psid' | 'visitor'
+  value: string
+}
+
 export interface InboundMessageItem {
   kind: 'message'
+  /** Routing key of the receiving channel (WhatsApp phone_number_id, page id, IG account id, widget key). */
   phoneNumberId: string
   externalId: string
   wamid: string
@@ -13,6 +20,20 @@ export interface InboundMessageItem {
   text: string | null
   media: { id: string, mime: string | null, filename: string | null } | null
   referral: Record<string, string> | null
+  identity?: SenderIdentity
+  /** Messenger/Instagram attachments arrive as a URL instead of a media id. */
+  mediaUrl?: { url: string, type: string } | null
+}
+
+/** Meta Lead Ads submission (FR-CHAN-06); details are fetched from Graph when processed. */
+export interface LeadgenItem {
+  kind: 'leadgen'
+  phoneNumberId: string
+  externalId: string
+  leadgenId: string
+  formId: string | null
+  adId: string | null
+  timestamp: number
 }
 
 export interface StatusItem {
@@ -25,7 +46,7 @@ export interface StatusItem {
   errorCode: string | null
 }
 
-export type WebhookItem = InboundMessageItem | StatusItem
+export type WebhookItem = InboundMessageItem | StatusItem | LeadgenItem
 
 type Obj = Record<string, unknown>
 const obj = (v: unknown): Obj | null => (v && typeof v === 'object' && !Array.isArray(v) ? v as Obj : null)

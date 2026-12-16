@@ -48,7 +48,7 @@ const overdue = computed(() => !!props.lead.nextFollowupAt && new Date(props.lea
       <UBadge
         v-if="lead.source"
         :label="sourceLabel(lead.source)"
-        :icon="lead.source === 'whatsapp' ? 'i-simple-icons-whatsapp' : lead.source === 'webform' ? 'i-lucide-globe' : 'i-lucide-pencil'"
+        :icon="channelIcon(lead.source)"
         color="neutral"
         variant="outline"
         size="sm"

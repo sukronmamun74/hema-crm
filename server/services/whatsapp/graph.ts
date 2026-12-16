@@ -18,7 +18,7 @@ function version(v: string) {
   return v
 }
 
-async function graph<T>(token: string, v: string, path: string, init: RequestInit = {}): Promise<T> {
+export async function graph<T>(token: string, v: string, path: string, init: RequestInit = {}): Promise<T> {
   let res: Response
   try {
     res = await fetch(`${GRAPH}/${version(v)}/${path}`, {
@@ -78,15 +78,6 @@ export async function sendTemplate(token: string, v: string, phoneNumberId: stri
   return id
 }
 
-function allowedMediaHost(url: string) {
-  try {
-    const u = new URL(url)
-    return u.protocol === 'https:' && MEDIA_HOSTS.some(re => re.test(u.hostname))
-  } catch {
-    return false
-  }
-}
-
 /** Download inbound media right away (Meta URLs expire), capped at 16 MB while streaming. */
 export async function downloadMedia(token: string, v: string, mediaId: string): Promise<{ data: Buffer, declaredMime: string | null }> {
   if (!GRAPH_ID_RE.test(mediaId)) throw new GraphError(400, 'invalid_media_id', false)
@@ -94,10 +85,28 @@ export async function downloadMedia(token: string, v: string, mediaId: string): 
   if (!meta.url) throw new GraphError(502, 'no_media_url', true)
   if (meta.file_size && meta.file_size > MAX_MEDIA_BYTES) throw new GraphError(413, 'too_large', false)
 
-  let url = meta.url
+  const data = await downloadUrl(meta.url, MEDIA_HOSTS, token)
+  return { data, declaredMime: meta.mime_type ?? null }
+}
+
+function allowedHost(url: string, hosts: RegExp[]) {
+  try {
+    const u = new URL(url)
+    return u.protocol === 'https:' && hosts.some(re => re.test(u.hostname))
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Stream a Meta-hosted file, capped at 16 MB. Every hop (redirects included) must be an
+ * allowlisted host (SEC-WH-7, anti-SSRF). The token is only sent when given.
+ */
+export async function downloadUrl(start: string, hosts: RegExp[], token?: string): Promise<Buffer> {
+  let url = start
   for (let hop = 0; hop < 3; hop++) {
-    if (!allowedMediaHost(url)) throw new GraphError(400, 'media_host_not_allowed', false)
-    const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(30_000), headers: { authorization: `Bearer ${token}` } })
+    if (!allowedHost(url, hosts)) throw new GraphError(400, 'media_host_not_allowed', false)
+    const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(30_000), headers: token ? { authorization: `Bearer ${token}` } : {} })
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get('location')
       if (!loc) throw new GraphError(502, 'bad_redirect', true)
@@ -118,7 +127,7 @@ export async function downloadMedia(token: string, v: string, mediaId: string): 
       }
       chunks.push(Buffer.from(value))
     }
-    return { data: Buffer.concat(chunks), declaredMime: meta.mime_type ?? null }
+    return Buffer.concat(chunks)
   }
   throw new GraphError(502, 'too_many_redirects', false)
 }

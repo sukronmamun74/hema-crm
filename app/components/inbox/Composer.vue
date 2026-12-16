@@ -6,6 +6,7 @@ const props = defineProps<{
   windowOpen: boolean
   optedOut: boolean
   contactName: string | null
+  channel: string
 }>()
 const emit = defineEmits<{ sent: [] }>()
 
@@ -165,10 +166,10 @@ async function sendTemplate() {
         variant="subtle"
         icon="i-lucide-clock-alert"
         title="Sudah lewat 24 jam sejak pesan terakhir pelanggan"
-        description="Aturan WhatsApp: pesan bebas tidak bisa dikirim. Pakai template yang sudah disetujui."
+        :description="channel === 'whatsapp' ? 'Aturan WhatsApp: pesan bebas tidak bisa dikirim. Pakai template yang sudah disetujui.' : `Aturan ${sourceLabel(channel)}: pesan baru bisa dikirim setelah pelanggan membalas lagi. Buat pengingat follow-up untuk menghubungi lewat kanal lain.`"
       />
       <div
-        v-if="approved.length"
+        v-if="channel === 'whatsapp' && approved.length"
         class="space-y-2"
       >
         <USelect
@@ -202,7 +203,7 @@ async function sendTemplate() {
         </div>
       </div>
       <p
-        v-else
+        v-else-if="channel === 'whatsapp'"
         class="text-sm text-muted"
       >
         Belum ada template yang disetujui. Tambahkan di Pengaturan → Template.
