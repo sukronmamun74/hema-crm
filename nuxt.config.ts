@@ -24,7 +24,7 @@ export default defineNuxtConfig({
     databaseUrl: '',
     redisUrl: '',
     encryptionKey: '',
-    // Session password is read by nuxt-auth-utils from NUXT_SESSION_PASSWORD.
+    // Session cookies are sealed by nuxt-auth-utils with a key derived from NUXT_APP_SECRET.
     session: {
       maxAge: 60 * 60 * 24 * 7,
       cookie: { sameSite: 'lax', secure: true, httpOnly: true }

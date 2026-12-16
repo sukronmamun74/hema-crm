@@ -61,7 +61,7 @@ export default defineNuxtConfig({
     databaseUrl: '',            // NUXT_DATABASE_URL
     redisUrl: '',               // NUXT_REDIS_URL
     encryptionKey: '',          // NUXT_ENCRYPTION_KEY (32 byte base64) untuk token kanal
-    session: { password: '' },  // NUXT_SESSION_PASSWORD (≥ 32 char)
+    // sesi: nuxt-auth-utils membaca NUXT_APP_SECRET (≥ 32 char) langsung dari env
     meta: { appSecret: '', verifyToken: '', graphVersion: 'v23.0' },
     ai: { apiKey: '', model: 'claude-opus-5-5', monthlyBudgetUsd: 50 },
     r2: { accountId: '', accessKeyId: '', secretAccessKey: '', bucket: '' },

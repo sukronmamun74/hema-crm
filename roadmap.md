@@ -40,16 +40,16 @@ Total menuju production: **± 9–12 minggu**.
 
 ## Fase 1 — Auth, Kerangka UI, Data Inti (Minggu 2–3)
 
-| # | Tugas | Req |
-|---|---|---|
-| 1.1 | Design system: `app.config.ts`, `main.css` token, font, dark mode | design.md |
-| 1.2 | Layout dashboard (UDashboardGroup/Sidebar/Panel/Navbar) + navigasi + Ctrl+K | wireframe §0 |
-| 1.3 | Skema Drizzle: workspaces, users, sessions, contacts, conversations, messages, pipelines, stages, leads, activities, audit_logs, webhook_events | blueprint §5 |
-| 1.4 | RLS policy + seed pipeline default | SEC-AZ-3 |
-| 1.5 | Login, logout, 2FA, undangan, reset password, manajemen tim | FR-AUTH-01..06 |
-| 1.6 | RBAC util + middleware + composable `usePermissions` | FR-AUTH-06 |
-| 1.7 | Logger pino, request-id, security headers, rate limit, Sentry | NFR-04, SEC-HD |
-| 1.8 | Audit log util | SEC-AZ-5 |
+| # | Tugas | Req | Status |
+|---|---|---|---|
+| 1.1 | Design system: `app.config.ts`, `main.css` token, font, dark mode | design.md | ✅ |
+| 1.2 | Layout dashboard (UDashboardGroup/Sidebar/Panel/Navbar) + navigasi + Ctrl+K | wireframe §0 | ✅ (Ctrl+K pindah ke Fase 2, saat ada data untuk dicari) |
+| 1.3 | Skema Drizzle: workspaces, users, sessions, contacts, conversations, messages, pipelines, stages, leads, activities, audit_logs, webhook_events | blueprint §5 | ✅ |
+| 1.4 | RLS policy + seed pipeline default | SEC-AZ-3 | ✅ |
+| 1.5 | Login, logout, 2FA, undangan, reset password, manajemen tim | FR-AUTH-01..06 | ✅ (email reset/undangan: tautan ditampilkan ke admin sampai provider email dipasang) |
+| 1.6 | RBAC util + middleware + composable `usePermissions` | FR-AUTH-06 | ✅ |
+| 1.7 | Logger pino, request-id, security headers, rate limit, Sentry | NFR-04, SEC-HD | ✅ (Sentry dipasang di Fase 4 bersama monitoring) |
+| 1.8 | Audit log util | SEC-AZ-5 | ✅ |
 
 **DoD:** owner bisa login dengan 2FA, mengundang CS, CS hanya melihat menu sesuai role; test otorisasi negatif lulus.
 **Gerbang litar:** review modul AUTH (wajib PASS).

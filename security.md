@@ -37,6 +37,8 @@
 - SEC-AUTH-6 Token undangan/reset: 32 byte acak, simpan SHA-256, sekali pakai, kedaluwarsa.
 - SEC-AUTH-7 Pesan error generik; waktu respons login seragam.
 
+*Status implementasi Fase 1:* sesi = cookie tersegel nuxt-auth-utils (`NUXT_APP_SECRET`) yang hanya memuat ID sesi; registry di tabel `sessions` (Postgres) dicek tiap request untuk idle/absolut/revoke/ganti password. Celah yang masih terbuka: SEC-AUTH-1 baru memakai daftar password umum kecil (daftar top-100k menyusul sebelum go-live), dan SEC-AUTH-5 baru punya "keluar dari semua perangkat" (daftar sesi per perangkat menyusul).
+
 ## 4. Otorisasi
 - SEC-AZ-1 Setiap handler memanggil `requirePermission(event, 'leads:update')` (deny by default).
 - SEC-AZ-2 Semua query difilter `workspace_id` dari sesi; agent hanya melihat percakapan miliknya/unassigned.
@@ -79,6 +81,7 @@
 - SEC-HD-3 `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, `Cross-Origin-Opener-Policy: same-origin`.
 - SEC-HD-4 CSRF: SameSite=Lax + cek header `Origin` untuk method non-GET di `/api/**` (kecuali webhook & public lead yang punya verifikasi sendiri).
 - SEC-HD-5 Modul `nuxt-security` boleh dipakai untuk header & rate limit dasar, dikonfigurasi sesuai daftar ini.
+  *Implementasi Fase 1:* `nuxt-security` butuh Node ≥ 24, jadi header ditulis sendiri: `server/middleware/02.security-headers.ts` (semua respons; API mendapat `default-src 'none'`) dan `server/plugins/csp.ts` (halaman HTML: nonce per request di setiap `<script>` + `'strict-dynamic'`). Rate limit: `server/utils/rate-limit.ts` (Valkey, fallback memori). CSRF: `server/middleware/04.csrf.ts`.
 
 ## 9. Infrastruktur & Hardening Server (Contabo)
 
@@ -173,7 +176,7 @@ apt install -y fail2ban unattended-upgrades && dpkg-reconfigure -plow unattended
 
 ## 15. Runbook Insiden (ringkas)
 1. **Deteksi & triase** (≤ 15 menit): siapa terdampak, data apa, masih berlangsung?
-2. **Containment:** cabut sesi semua user (`DEL session:*`), rotasi secret terkait, blokir IP/aturan di Cloudflare, nonaktifkan AI/kanal bila perlu.
+2. **Containment:** cabut sesi semua user (`UPDATE sessions SET revoked_at = now() WHERE revoked_at IS NULL;` — registry sesi ada di Postgres, dicek setiap request; rotasi `NUXT_APP_SECRET` juga membatalkan semua cookie), rotasi secret terkait, blokir IP/aturan di Cloudflare, nonaktifkan AI/kanal bila perlu.
 3. **Eradikasi:** patch, deploy ulang dari image bersih.
 4. **Pemulihan:** restore data bila perlu, verifikasi integritas.
 5. **Notifikasi:** pemilik, subjek data & otoritas (≤ 3×24 jam bila data pribadi bocor).

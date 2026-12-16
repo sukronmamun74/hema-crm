@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import type { NavigationMenuItem } from '@nuxt/ui'
+import type { DropdownMenuItem, NavigationMenuItem } from '@nuxt/ui'
+import { ROLE_LABEL } from '#shared/utils/permissions'
 
-// Navigation skeleton from wireframe.md §0. Pages are built in later phases.
+const { user, clear } = useUserSession()
+const colorMode = useColorMode()
+
+// Navigation skeleton from wireframe.md §0. Disabled items are built in later phases.
 const items: NavigationMenuItem[][] = [[
   { label: 'Dashboard', icon: 'i-lucide-house', to: '/' },
   { label: 'Inbox', icon: 'i-lucide-message-circle', to: '/inbox', disabled: true },
@@ -11,8 +15,30 @@ const items: NavigationMenuItem[][] = [[
   { label: 'Laporan', icon: 'i-lucide-chart-column', to: '/reports', disabled: true },
   { label: 'AI', icon: 'i-lucide-sparkles', to: '/ai', disabled: true }
 ], [
-  { label: 'Pengaturan', icon: 'i-lucide-settings', to: '/settings', disabled: true }
+  { label: 'Pengaturan', icon: 'i-lucide-settings', to: '/settings' }
 ]]
+
+async function logout() {
+  await $fetch('/api/auth/logout', { method: 'POST' }).catch(() => {})
+  await clear()
+  await navigateTo('/login')
+}
+
+const userMenu = computed<DropdownMenuItem[][]>(() => [
+  [{ type: 'label', label: user.value?.name ?? '', description: user.value ? `${ROLE_LABEL[user.value.role]} · ${user.value.email}` : '' }],
+  [
+    { label: 'Keamanan akun', icon: 'i-lucide-shield-check', to: '/settings/security' },
+    {
+      label: colorMode.value === 'dark' ? 'Mode terang' : 'Mode gelap',
+      icon: colorMode.value === 'dark' ? 'i-lucide-sun' : 'i-lucide-moon',
+      onSelect: (e: Event) => {
+        e.preventDefault()
+        colorMode.preference = colorMode.value === 'dark' ? 'light' : 'dark'
+      }
+    }
+  ],
+  [{ label: 'Keluar', icon: 'i-lucide-log-out', color: 'error', onSelect: logout }]
+])
 </script>
 
 <template>
@@ -45,6 +71,27 @@ const items: NavigationMenuItem[][] = [[
           orientation="vertical"
           class="mt-auto"
         />
+      </template>
+
+      <template #footer="{ collapsed }">
+        <UDropdownMenu
+          v-if="user"
+          :items="userMenu"
+          :content="{ align: 'center', collisionPadding: 12 }"
+          :ui="{ content: collapsed ? 'w-56' : 'w-(--reka-dropdown-menu-trigger-width)' }"
+        >
+          <UButton
+            :avatar="{ alt: user.name }"
+            :label="collapsed ? undefined : user.name"
+            :trailing-icon="collapsed ? undefined : 'i-lucide-chevrons-up-down'"
+            color="neutral"
+            variant="ghost"
+            block
+            :square="collapsed"
+            class="data-[state=open]:bg-elevated"
+            aria-label="Menu akun"
+          />
+        </UDropdownMenu>
       </template>
     </UDashboardSidebar>
 

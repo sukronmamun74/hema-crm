@@ -1,5 +1,3 @@
-import { useSql } from '../db'
-
 type CheckState = 'ok' | 'error' | 'skipped'
 
 async function withTimeout<T>(p: Promise<T>, ms = 2000): Promise<T> {

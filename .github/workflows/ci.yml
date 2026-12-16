@@ -42,12 +42,32 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
-      - name: e2e smoke
+      - name: start postgres + valkey (CI-only throwaway passwords)
+        run: |
+          docker compose up -d postgres valkey
+          # wait for the init script (roles) to finish and TCP to accept the app role
+          for i in $(seq 1 60); do
+            PGPASSWORD=devapp psql -h 127.0.0.1 -U hema_app -d hema -c 'select 1' >/dev/null 2>&1 && break
+            sleep 2
+          done
+          PGPASSWORD=devapp psql -h 127.0.0.1 -U hema_app -d hema -c 'select 1'
+      - name: migrate + seed
+        run: pnpm db:migrate && pnpm db:seed
+        env:
+          NODE_ENV: test
+          NUXT_DATABASE_OWNER_URL: postgres://hema_owner:devowner@127.0.0.1:5432/hema
+          NUXT_DATABASE_URL: postgres://hema_app:devapp@127.0.0.1:5432/hema
+          NUXT_ENCRYPTION_KEY: Y2ktb25seS1lbmNyeXB0aW9uLWtleS0zMi1ieXRlcyE=
+      - name: e2e (auth, RBAC, CSRF, CSP)
         run: |
           pnpm exec playwright install --with-deps chromium
           pnpm test:e2e
         env:
-          NUXT_SESSION_PASSWORD: ci-only-session-password-not-a-secret-000000
+          E2E_DB: '1'
+          NUXT_APP_SECRET: ci-only-app-secret-not-a-secret-0000000000000
+          NUXT_DATABASE_URL: postgres://hema_app:devapp@127.0.0.1:5432/hema
+          NUXT_REDIS_URL: redis://:devvalkey@127.0.0.1:6379/0
+          NUXT_ENCRYPTION_KEY: Y2ktb25seS1lbmNyeXB0aW9uLWtleS0zMi1ieXRlcyE=
 
   image-scan:
     # Builds and scans the image WITHOUT registry credentials or write permissions,

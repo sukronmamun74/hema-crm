@@ -27,7 +27,7 @@ Alur kerja keduanya ada di [CLAUDE.md](CLAUDE.md).
 ## Jalankan di laptop (lokal, belum online)
 
 Butuh: [Node.js 22](https://nodejs.org), [pnpm](https://pnpm.io/installation), dan Git.
-Docker Desktop **opsional** (hanya untuk database & Valkey; tanpa Docker aplikasi tetap jalan, status DB "skipped").
+Docker Desktop untuk database & Valkey (sejak Fase 1 login butuh database).
 
 ```bash
 git clone https://github.com/sukronmamun74/hema-crm.git
@@ -37,14 +37,25 @@ pnpm install
 cp .env.example .env
 ```
 
-Isi `NUXT_SESSION_PASSWORD` di `.env` dengan teks acak minimal 32 karakter, lalu:
+Isi dua rahasia di `.env` (masing-masing hasil `openssl rand -base64 32`):
+`NUXT_APP_SECRET` (mengunci cookie sesi) dan `NUXT_ENCRYPTION_KEY` (mengenkripsi secret 2FA). Lalu:
 
 ```bash
-docker compose up -d   # opsional: Postgres + Valkey lokal
+docker compose up -d   # Postgres + Valkey lokal
+pnpm db:migrate        # buat tabel, RLS, aturan audit log
+pnpm db:seed           # akun demo (khusus lokal)
 pnpm dev
 ```
 
-Buka http://localhost:3000.
+Buka http://localhost:3000 dan masuk dengan akun demo (password keduanya `Demo-Hema-2026!`):
 
-Perintah lain: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
+| Akun | Role | 2FA |
+|---|---|---|
+| `owner@hema.test` | Owner | Aktif — tambahkan secret `JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP` ke aplikasi authenticator |
+| `cs@hema.test` | Agen CS | Tidak wajib |
+
+Akun demo dan secret di atas **hanya untuk laptop**; skrip seed menolak jalan saat `NODE_ENV=production`.
+Untuk server sungguhan, buat owner pertama dengan `pnpm user:create-owner` (password & 2FA milik kamu sendiri).
+
+Perintah lain: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `E2E_DB=1 pnpm test:e2e` (butuh DB yang sudah di-seed).
 Panduan server produksi: [docs/ops/deploy.md](docs/ops/deploy.md).

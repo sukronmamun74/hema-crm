@@ -30,3 +30,4 @@ docker/secrets/
 .idea
 .vscode/*
 !.vscode/extensions.json
+dump.rdb

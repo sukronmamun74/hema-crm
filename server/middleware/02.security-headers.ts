@@ -1,7 +1,5 @@
-// Baseline security headers (security.md §8). HSTS is also set at Cloudflare.
-// A nonce-based Content-Security-Policy for SSR pages is added in Fase 1 (roadmap 1.7)
-// together with Turnstile; until then a strict policy without inline scripts would break
-// Nuxt hydration, so only the non-script directives are enforced here.
+// Baseline security headers for every response (security.md §8). HTML pages additionally get a
+// nonce-based Content-Security-Policy from server/plugins/csp.ts.
 export default defineEventHandler((event) => {
   setHeaders(event, {
     'X-Content-Type-Options': 'nosniff',
@@ -9,7 +7,7 @@ export default defineEventHandler((event) => {
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
     'Cross-Origin-Opener-Policy': 'same-origin',
     'X-Frame-Options': 'DENY',
-    'Content-Security-Policy': 'frame-ancestors \'none\'; base-uri \'self\'; form-action \'self\'; object-src \'none\''
+    'Content-Security-Policy': 'default-src \'none\'; frame-ancestors \'none\'; base-uri \'none\''
   })
   if (!import.meta.dev) {
     setHeader(event, 'Strict-Transport-Security', 'max-age=31536000; includeSubDomains')

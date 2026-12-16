@@ -8,17 +8,29 @@ test('health endpoint answers and exposes no internals', async ({ request }) => 
   expect(JSON.stringify(body)).not.toMatch(/postgres|redis:\/\/|password/i)
 })
 
-test('security headers are present', async ({ request }) => {
-  const res = await request.get('/')
+test('security headers and nonce CSP are present on pages', async ({ request }) => {
+  const res = await request.get('/login')
   const h = res.headers()
   expect(h['x-content-type-options']).toBe('nosniff')
   expect(h['x-frame-options']).toBe('DENY')
   expect(h['referrer-policy']).toBe('strict-origin-when-cross-origin')
   expect(h['x-request-id']).toBeTruthy()
+  const csp = h['content-security-policy'] ?? ''
+  const nonce = csp.match(/'nonce-([^']+)'/)?.[1]
+  expect(nonce).toBeTruthy()
+  expect(csp).toContain('frame-ancestors \'none\'')
+  expect(csp).not.toContain('\'unsafe-eval\'')
+  const html = await res.text()
+  for (const tag of html.match(/<script\b[^>]*>/g) ?? []) expect(tag).toContain(`nonce="${nonce}"`)
 })
 
-test('dashboard shell renders', async ({ page }) => {
+test('API responses carry a strict CSP', async ({ request }) => {
+  const res = await request.get('/api/health')
+  expect(res.headers()['content-security-policy']).toContain('default-src \'none\'')
+})
+
+test('anonymous visitors are sent to the login page', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByText('HEMA CRM — Fase 0')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Dashboard' })).toBeVisible()
+  await expect(page).toHaveURL(/\/login/)
+  await expect(page.getByRole('heading', { name: 'Masuk' })).toBeVisible()
 })
