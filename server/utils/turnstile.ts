@@ -1,0 +1,59 @@
+import type { H3Event } from 'h3'
+
+const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
+export const TURNSTILE_ACTION = 'lead_form'
+
+/**
+ * Cloudflare Turnstile server check (SEC-PUB-1): success, expected action and hostname, bound to
+ * the client IP. Without a secret key the check is skipped only in development; production fails closed.
+ */
+export async function verifyTurnstile(event: H3Event, token: string | undefined): Promise<boolean> {
+  const secret = useRuntimeConfig(event).turnstile.secretKey
+  if (!secret) {
+    if (import.meta.dev) return true
+    useLogger().error('turnstile secret missing; rejecting public form')
+    return false
+  }
+  if (!token) return false
+  const form = new URLSearchParams({ secret, response: token })
+  const ip = clientIp(event)
+  if (ip) form.set('remoteip', ip)
+  try {
+    const res = await fetch(SITEVERIFY, { method: 'POST', body: form, signal: AbortSignal.timeout(8000), redirect: 'error' })
+    const data = await res.json() as { 'success'?: boolean, 'action'?: string, 'hostname'?: string, 'error-codes'?: string[] }
+    if (!data.success || data.action !== TURNSTILE_ACTION) return false
+    const allowed = allowedFormHosts(event)
+    return allowed.length === 0 || (!!data.hostname && allowed.includes(data.hostname))
+  } catch (err) {
+    useLogger().warn({ err: (err as Error).message }, 'turnstile siteverify failed')
+    return false
+  }
+}
+
+export function allowedFormOrigins(event: H3Event): string[] {
+  return useRuntimeConfig(event).publicForm.origins.split(',').map(s => s.trim()).filter(Boolean)
+}
+
+function allowedFormHosts(event: H3Event) {
+  return allowedFormOrigins(event).map((o) => {
+    try {
+      return new URL(o).hostname
+    } catch {
+      return ''
+    }
+  }).filter(Boolean)
+}
+
+/** CORS only for configured origins; nothing is reflected otherwise. */
+export function applyFormCors(event: H3Event) {
+  const origin = getRequestHeader(event, 'origin')
+  if (!origin || !allowedFormOrigins(event).includes(origin)) return false
+  setResponseHeaders(event, {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'content-type',
+    'Access-Control-Max-Age': '600',
+    'Vary': 'Origin'
+  })
+  return true
+}

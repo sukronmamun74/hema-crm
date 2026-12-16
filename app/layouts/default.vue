@@ -9,9 +9,9 @@ const colorMode = useColorMode()
 const items: NavigationMenuItem[][] = [[
   { label: 'Dashboard', icon: 'i-lucide-house', to: '/' },
   { label: 'Inbox', icon: 'i-lucide-message-circle', to: '/inbox' },
-  { label: 'Lead', icon: 'i-lucide-target', to: '/leads', disabled: true },
-  { label: 'Kontak', icon: 'i-lucide-users', to: '/contacts', disabled: true },
-  { label: 'Follow-up', icon: 'i-lucide-alarm-clock', to: '/followups', disabled: true },
+  { label: 'Lead', icon: 'i-lucide-target', to: '/leads' },
+  { label: 'Kontak', icon: 'i-lucide-users', to: '/contacts' },
+  { label: 'Follow-up', icon: 'i-lucide-alarm-clock', to: '/followups' },
   { label: 'Laporan', icon: 'i-lucide-chart-column', to: '/reports', disabled: true },
   { label: 'AI', icon: 'i-lucide-sparkles', to: '/ai', disabled: true }
 ], [

@@ -34,8 +34,8 @@ export default defineEventHandler(async (event) => {
     lastInboundAt: c.lastInboundAt,
     createdAt: c.createdAt,
     contact: { id: k.id, name: k.name, phone: k.phoneE164, optOutAt: k.optOutAt },
-    preview: sql<string | null>`(select coalesce(m.body, case when m.media_key is not null then '[media]' end) from ${schema.messages} m where m.conversation_id = ${c.id} and m.is_internal_note = false order by m.created_at desc limit 1)`,
-    previewDirection: sql<'in' | 'out' | null>`(select m.direction from ${schema.messages} m where m.conversation_id = ${c.id} and m.is_internal_note = false order by m.created_at desc limit 1)`
+    preview: sql<string | null>`(select coalesce(m.body, case when m.media_key is not null then '[media]' end) from ${schema.messages} m where m.conversation_id = ${c}.id and m.is_internal_note = false order by m.created_at desc limit 1)`,
+    previewDirection: sql<'in' | 'out' | null>`(select m.direction from ${schema.messages} m where m.conversation_id = ${c}.id and m.is_internal_note = false order by m.created_at desc limit 1)`
   }).from(c)
     .innerJoin(k, eq(k.id, c.contactId))
     .where(and(...conds))

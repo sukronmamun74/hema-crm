@@ -6,6 +6,7 @@ const links = computed<NavigationMenuItem[]>(() => [
   { label: 'Keamanan akun', icon: 'i-lucide-shield-check', to: '/settings/security' },
   ...(can('team:view') ? [{ label: 'Tim', icon: 'i-lucide-users', to: '/settings/team' }] : []),
   ...(can('channels:manage') ? [{ label: 'Kanal', icon: 'i-lucide-plug', to: '/settings/channels' }] : []),
+  ...(can('followup_rules:manage') ? [{ label: 'Follow-up', icon: 'i-lucide-workflow', to: '/settings/followup' }] : []),
   ...(can('inbox:reply') ? [{ label: 'Balasan & template', icon: 'i-lucide-message-square-quote', to: '/settings/replies' }] : [])
 ])
 </script>

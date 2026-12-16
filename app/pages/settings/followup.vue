@@ -1,0 +1,219 @@
+<script setup lang="ts">
+definePageMeta({ permission: 'followup_rules:manage' })
+useSeoMeta({ title: 'Aturan follow-up — HEMA CRM' })
+
+const toast = useToast()
+const { data: rules, refresh } = await useFetch('/api/followup-rules', { key: 'followup-rules', default: () => [] })
+const { data: pipelines } = await useFetch('/api/pipelines', { key: 'pipelines', default: () => [] })
+const { data: templates } = await useFetch('/api/templates', { key: 'templates', default: () => [] })
+const stageItems = computed(() => (pipelines.value ?? []).flatMap(p => p.stages.filter(s => s.kind === 'open').map(s => ({ label: pipelines.value!.length > 1 ? `${p.name} · ${s.name}` : s.name, value: s.id }))))
+const templateItems = computed(() => [{ label: 'Tanpa template', value: '__none' }, ...(templates.value ?? []).filter(t => t.approved).map(t => ({ label: `${t.name} (${t.language})`, value: t.id }))])
+
+const UNITS = [{ label: 'menit', value: 1 }, { label: 'jam', value: 60 }, { label: 'hari', value: 1440 }]
+const modal = reactive({ open: false, id: '', name: '', stageId: '', amount: 1, unit: 1440, message: '', templateId: '__none', active: true })
+function openNew() {
+  Object.assign(modal, { open: true, id: '', name: '', stageId: stageItems.value[0]?.value ?? '', amount: 1, unit: 1440, message: 'Halo {{nama}}, apakah masih tertarik? Kami siap bantu jadwalkan 🙏', templateId: '__none', active: true })
+}
+function openEdit(r: NonNullable<typeof rules.value>[number]) {
+  const unit = r.delayMinutes % 1440 === 0 ? 1440 : r.delayMinutes % 60 === 0 ? 60 : 1
+  Object.assign(modal, { open: true, id: r.id, name: r.name, stageId: r.triggerStageId, amount: r.delayMinutes / unit, unit, message: r.message, templateId: r.templateId ?? '__none', active: r.active })
+}
+async function save() {
+  const body = {
+    name: modal.name.trim(),
+    triggerStageId: modal.stageId,
+    delayMinutes: Math.round(modal.amount * modal.unit),
+    message: modal.message.trim(),
+    templateId: modal.templateId === '__none' ? null : modal.templateId,
+    active: modal.active
+  }
+  try {
+    await $fetch(modal.id ? `/api/followup-rules/${modal.id}` : '/api/followup-rules', { method: modal.id ? 'PATCH' : 'POST', body })
+    modal.open = false
+    toast.add({ title: 'Aturan disimpan', color: 'success' })
+    await refresh()
+  } catch (err) {
+    toast.add({ title: errorMessage(err), color: 'error' })
+  }
+}
+async function toggle(id: string, active: boolean) {
+  try {
+    await $fetch(`/api/followup-rules/${id}`, { method: 'PATCH', body: { active } })
+    await refresh()
+  } catch (err) {
+    toast.add({ title: errorMessage(err), color: 'error' })
+  }
+}
+async function remove(id: string) {
+  if (!window.confirm('Hapus aturan ini? Follow-up yang sudah terjadwal tetap berjalan.')) return
+  try {
+    await $fetch(`/api/followup-rules/${id}`, { method: 'DELETE' })
+    await refresh()
+  } catch (err) {
+    toast.add({ title: errorMessage(err), color: 'error' })
+  }
+}
+const delayText = (m: number) => (m % 1440 === 0 ? `${m / 1440} hari` : m % 60 === 0 ? `${m / 60} jam` : `${m} menit`)
+</script>
+
+<template>
+  <div class="space-y-4">
+    <div class="flex items-start justify-between gap-4">
+      <div>
+        <h2 class="text-lg font-semibold text-highlighted">
+          Aturan follow-up otomatis
+        </h2>
+        <p class="text-sm text-muted">
+          Saat lead masuk tahap pemicu, pesan dijadwalkan. Dibatalkan otomatis bila pelanggan membalas, lead ditutup, atau opt-out. Hanya dikirim 08.00–20.00 WIB.
+        </p>
+      </div>
+      <UButton
+        label="Aturan baru"
+        icon="i-lucide-plus"
+        @click="openNew"
+      />
+    </div>
+    <UAlert
+      color="info"
+      variant="subtle"
+      icon="i-lucide-info"
+      description="Di luar jendela 24 jam WhatsApp, pesan bebas tidak bisa dikirim. Pilih template yang sudah disetujui agar follow-up tetap terkirim; tanpa template, tugas berubah jadi pengingat untuk CS."
+    />
+    <ul class="divide-y divide-default rounded-md border border-default">
+      <li
+        v-for="r in rules"
+        :key="r.id"
+        class="flex items-center gap-4 p-4"
+      >
+        <USwitch
+          :model-value="r.active"
+          :aria-label="`Aktifkan ${r.name}`"
+          @update:model-value="v => toggle(r.id, v)"
+        />
+        <div class="min-w-0 flex-1">
+          <p class="text-sm font-medium text-highlighted">
+            {{ r.name }}
+          </p>
+          <p class="text-xs text-muted">
+            Masuk <strong class="text-default">{{ r.stageName }}</strong> → tunggu {{ delayText(r.delayMinutes) }}<template v-if="r.templateId">
+              · dengan template
+            </template>
+          </p>
+          <p class="text-sm text-toned truncate mt-1">
+            {{ r.message }}
+          </p>
+        </div>
+        <UButton
+          icon="i-lucide-pencil"
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          aria-label="Ubah"
+          @click="openEdit(r)"
+        />
+        <UButton
+          icon="i-lucide-trash-2"
+          color="error"
+          variant="ghost"
+          size="sm"
+          aria-label="Hapus"
+          @click="remove(r.id)"
+        />
+      </li>
+      <li
+        v-if="!rules?.length"
+        class="p-8 text-center text-sm text-muted"
+      >
+        Belum ada aturan. Contoh: lead di tahap "Dihubungi" tanpa balasan 1 hari → kirim sapaan ulang.
+      </li>
+    </ul>
+
+    <UModal
+      v-model:open="modal.open"
+      :title="modal.id ? 'Ubah aturan' : 'Aturan baru'"
+    >
+      <template #body>
+        <form
+          id="rule-form"
+          class="space-y-3"
+          @submit.prevent="save"
+        >
+          <UFormField
+            label="Nama"
+            required
+          >
+            <UInput
+              v-model="modal.name"
+              placeholder="mis. Sapa ulang setelah dihubungi"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            label="Tahap pemicu"
+            required
+          >
+            <USelect
+              v-model="modal.stageId"
+              :items="stageItems"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Tunggu selama">
+            <div class="flex gap-2">
+              <UInputNumber
+                v-model="modal.amount"
+                :min="1"
+                class="w-32"
+              />
+              <USelect
+                v-model="modal.unit"
+                :items="UNITS"
+                class="w-28"
+              />
+            </div>
+          </UFormField>
+          <UFormField
+            label="Pesan"
+            hint="{{nama}} = nama pelanggan"
+            required
+          >
+            <UTextarea
+              v-model="modal.message"
+              :rows="3"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            label="Template WhatsApp (cadangan di luar 24 jam)"
+          >
+            <USelect
+              v-model="modal.templateId"
+              :items="templateItems"
+              class="w-full"
+            />
+          </UFormField>
+          <USwitch
+            v-model="modal.active"
+            label="Aktif"
+          />
+        </form>
+      </template>
+      <template #footer>
+        <div class="flex justify-end gap-2 w-full">
+          <UButton
+            label="Batal"
+            color="neutral"
+            variant="ghost"
+            @click="modal.open = false"
+          />
+          <UButton
+            type="submit"
+            form="rule-form"
+            label="Simpan"
+            :disabled="modal.name.trim().length < 2 || !modal.stageId || !modal.message.trim() || modal.amount * modal.unit < 5"
+          />
+        </div>
+      </template>
+    </UModal>
+  </div>
+</template>

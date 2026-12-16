@@ -51,8 +51,78 @@ export function waitedLabel(lastInboundAt: string, now = Date.now()) {
   return h < 24 ? `${h} jam` : `${Math.floor(h / 24)} hr`
 }
 
-const SOURCE_LABELS: Record<string, string> = { whatsapp: 'WhatsApp', web_form: 'Form website', manual: 'Manual', import: 'Impor', instagram: 'Instagram', facebook: 'Facebook' }
+const SOURCE_LABELS: Record<string, string> = { whatsapp: 'WhatsApp', webform: 'Form website', manual: 'Manual', import: 'Impor', instagram: 'Instagram', facebook: 'Facebook' }
 export function sourceLabel(channel?: string | null) {
   if (!channel) return '—'
   return SOURCE_LABELS[channel] ?? channel
 }
+
+/** "12 mnt", "5 jam", "3 hari" — compact duration. */
+export function durationLabel(ms: number) {
+  const m = Math.max(0, Math.round(ms / 60_000))
+  if (m < 60) return `${m} mnt`
+  const h = Math.round(m / 60)
+  if (h < 24) return `${h} jam`
+  return `${Math.round(h / 24)} hari`
+}
+
+/** "dalam 2 jam" / "terlambat 3 hari". */
+export function dueLabel(v: string | Date, now = Date.now()) {
+  const diff = toDate(v).getTime() - now
+  return diff >= 0 ? `dalam ${durationLabel(diff)}` : `terlambat ${durationLabel(-diff)}`
+}
+
+/** Value for <input type="datetime-local"> in WIB. */
+export function toWibInput(v: string | Date) {
+  const d = new Date(toDate(v).getTime() + 7 * 3_600_000)
+  return d.toISOString().slice(0, 16)
+}
+
+/** Parse a datetime-local value as WIB → ISO string (UTC). */
+export function fromWibInput(v: string) {
+  return new Date(`${v}:00+07:00`).toISOString()
+}
+
+const ACTIVITY_LABELS: Record<string, string> = {
+  'lead.created': 'Lead dibuat',
+  'lead.stage_changed': 'Pindah tahap',
+  'lead.updated': 'Lead diubah',
+  'lead.assigned': 'Penanggung jawab diganti',
+  'lead.tagged': 'Tag ditambahkan',
+  'contact.created': 'Kontak dibuat',
+  'contact.updated': 'Kontak diubah',
+  'contact.opted_out': 'Berhenti berlangganan (opt-out)',
+  'conversation.assigned': 'Percakapan dipindah',
+  'conversation.closed': 'Percakapan diselesaikan',
+  'conversation.reopened': 'Percakapan dibuka lagi',
+  'conversation.mode_changed': 'Mode percakapan diganti',
+  'message.received': 'Pesan masuk',
+  'form.submitted': 'Mengisi form website',
+  'followup.created': 'Follow-up dibuat',
+  'followup.done': 'Follow-up selesai',
+  'followup.cancelled': 'Follow-up dibatalkan',
+  'followup.rescheduled': 'Follow-up dijadwal ulang'
+}
+export const activityLabel = (verb: string) => ACTIVITY_LABELS[verb] ?? verb
+
+export const FOLLOWUP_STATUS: Record<string, { label: string, color: 'neutral' | 'info' | 'success' | 'warning' | 'error' | 'primary' }> = {
+  scheduled: { label: 'Terjadwal', color: 'info' },
+  sent: { label: 'Terkirim', color: 'primary' },
+  replied: { label: 'Dibalas', color: 'success' },
+  done: { label: 'Selesai', color: 'success' },
+  cancelled: { label: 'Dibatalkan', color: 'neutral' },
+  failed: { label: 'Gagal', color: 'error' }
+}
+
+const CANCEL_REASONS: Record<string, string> = {
+  replied: 'pelanggan sudah membalas',
+  opt_out: 'pelanggan opt-out',
+  lead_closed: 'lead sudah ditutup',
+  lead_won: 'lead closing',
+  lead_lost: 'lead gagal',
+  stage_changed: 'lead pindah tahap',
+  contact_gone: 'kontak dihapus',
+  manual: 'dibatalkan manual',
+  no_conversation: 'belum ada percakapan WhatsApp'
+}
+export const cancelReasonLabel = (r: string | null | undefined) => (r ? CANCEL_REASONS[r] ?? r : '')

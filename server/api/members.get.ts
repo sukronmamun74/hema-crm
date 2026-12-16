@@ -2,7 +2,7 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 
 // Minimal member list for assign pickers (names only, no emails).
 export default defineEventHandler(async (event) => {
-  const { user } = requirePermission(event, 'inbox:view')
+  const { user } = requirePermission(event, 'leads:view')
   return useDb().select({ id: schema.users.id, name: schema.users.name, role: schema.users.role })
     .from(schema.users)
     .where(and(

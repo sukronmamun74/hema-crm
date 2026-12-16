@@ -139,6 +139,8 @@ export const leads = pgTable('leads', {
   stageId: uuid('stage_id').notNull().references(() => stages.id),
   ownerId: uuid('owner_id').references(() => users.id),
   title: text('title'),
+  product: text('product'),
+  tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
   valueIdr: bigint('value_idr', { mode: 'number' }),
   score: smallint('score'),
   scoreReasons: jsonb('score_reasons'),
@@ -154,7 +156,8 @@ export const leads = pgTable('leads', {
 }, t => [
   index('leads_ws_stage_idx').on(t.workspaceId, t.stageId),
   index('leads_ws_created_idx').on(t.workspaceId, t.createdAt),
-  index('leads_contact_idx').on(t.contactId)
+  index('leads_contact_idx').on(t.contactId),
+  index('leads_ws_owner_idx').on(t.workspaceId, t.ownerId)
 ])
 
 /** Domain event log — the source for reports (frd.md §11). */

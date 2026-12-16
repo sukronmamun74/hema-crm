@@ -17,7 +17,7 @@ export interface LeadSource {
  * Auto-create a lead for a contact (FR-LEAD-01) unless one is open, or one was closed less
  * than 7 days ago (FR-LEAD-07). Returns follow-up tasks to enqueue after commit.
  */
-export async function ensureLead(tx: AppTx, input: { workspaceId: string, contactId: string, title?: string | null, source: LeadSource, ownerId?: string | null }) {
+export async function ensureLead(tx: AppTx, input: { workspaceId: string, contactId: string, title?: string | null, source: LeadSource, ownerId?: string | null, scheduleFollowups?: boolean }) {
   const [last] = await tx.select().from(schema.leads)
     .where(eq(schema.leads.contactId, input.contactId))
     .orderBy(desc(schema.leads.createdAt)).limit(1)
@@ -44,6 +44,6 @@ export async function ensureLead(tx: AppTx, input: { workspaceId: string, contac
     workspaceId: input.workspaceId, actorType: 'system', verb: 'lead.created', objectType: 'lead', objectId: lead!.id,
     meta: { channel: input.source.channel, stageId: stage.id }
   })
-  const tasks = await scheduleForStage(tx, { ...lead!, ownerId: lead!.ownerId })
+  const tasks = input.scheduleFollowups === false ? [] : await scheduleForStage(tx, { ...lead!, ownerId: lead!.ownerId })
   return { lead: lead!, created: true, tasks }
 }
