@@ -50,6 +50,20 @@
       "when": 1797406997380,
       "tag": "0006_bent_marvel_apes",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797407867884,
+      "tag": "0007_pink_patriot",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797407868629,
+      "tag": "0008_rls_ai",
+      "breakpoints": true
     }
   ]
 }

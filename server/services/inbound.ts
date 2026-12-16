@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { and, desc, eq, gt, sql } from 'drizzle-orm'
 import * as schema from '../db/schema'
+import type { AiJob } from './queues'
+import { enqueueAi } from './ai/jobs'
 import { decryptString } from '../utils/crypto'
 import type { AppTx, ServiceCtx } from './context'
 import { inWorkspace } from './context'
@@ -60,7 +62,7 @@ async function handleMessage(ctx: ServiceCtx, ws: string, channel: typeof schema
   const phone = normalizePhone(item.from)
   if (!phone) {
     ctx.log.warn({ wamid: item.wamid }, 'inbound message with invalid phone dropped')
-    return { events: [] as DomainEvent[], tasks: [] as ScheduledTask[] }
+    return { events: [] as DomainEvent[], tasks: [] as ScheduledTask[], ai: [] as AiJob[] }
   }
   // Download before the transaction: network I/O must not hold a DB transaction open.
   const media = await fetchMedia(ctx, channel, item)
@@ -89,7 +91,7 @@ async function handleMessage(ctx: ServiceCtx, ws: string, channel: typeof schema
       ...(media && 'error' in media ? { error: media.error } : {}),
       ...(item.media && !media ? { error: 'media_not_available' } : {})
     }).onConflictDoNothing({ target: [schema.messages.workspaceId, schema.messages.providerMessageId] }).returning()
-    if (!msg) return { events, tasks: [] as ScheduledTask[] } // duplicate delivery (SEC-WH-3)
+    if (!msg) return { events, tasks: [] as ScheduledTask[], ai: [] as AiJob[] } // duplicate delivery (SEC-WH-3)
 
     // Use the later of stored/new timestamps (Meta can deliver out of order).
     await tx.update(schema.conversations).set({
@@ -115,7 +117,10 @@ async function handleMessage(ctx: ServiceCtx, ws: string, channel: typeof schema
     }
 
     let tasks: ScheduledTask[] = []
+    const ai: AiJob[] = []
     if (!contact!.optOutAt && !isOptOutMessage(item.text)) {
+      // Assist mode: prepare a draft for the CS (FR-INBOX-09). Debounced per conversation.
+      if (conv.mode === 'assist' && conv.status === 'open' && item.text) ai.push({ kind: 'draft', workspaceId: ws, conversationId: conv.id })
       const res = await ensureLead(tx, {
         workspaceId: ws,
         contactId: contact!.id,
@@ -123,10 +128,13 @@ async function handleMessage(ctx: ServiceCtx, ws: string, channel: typeof schema
         source: { channel: channel.type, referral: item.referral }
       })
       tasks = res.tasks
-      if (res.created) events.push({ type: 'lead.updated', workspaceId: ws, leadId: res.lead!.id })
+      if (res.created) {
+        events.push({ type: 'lead.updated', workspaceId: ws, leadId: res.lead!.id })
+        ai.push({ kind: 'intake', workspaceId: ws, leadId: res.lead!.id })
+      }
     }
     events.push({ type: 'message.created', workspaceId: ws, conversationId: conv.id, assigneeId: conv.assigneeId, messageId: msg.id })
-    return { events, tasks }
+    return { events, tasks, ai }
   })
 }
 
@@ -152,10 +160,11 @@ export async function processInboundEvent(ctx: ServiceCtx, eventId: string) {
   try {
     const result = item.kind === 'message'
       ? await handleMessage(ctx, ev.workspaceId, channel, item)
-      : { events: await handleStatus(ctx, ev.workspaceId, item), tasks: [] }
+      : { events: await handleStatus(ctx, ev.workspaceId, item), tasks: [], ai: [] }
     await ctx.db.update(schema.webhookEvents).set({ processedAt: new Date(), error: null }).where(eq(schema.webhookEvents.id, ev.id))
     if (result.tasks.length) await enqueueFollowups(ctx, ev.workspaceId, result.tasks)
     for (const e of result.events) await publish(ctx.redis, e)
+    if (ctx.config.ai.apiKey) for (const j of result.ai) await enqueueAi(ctx, j)
   } catch (err) {
     await ctx.db.update(schema.webhookEvents).set({ error: err instanceof Error ? err.message.slice(0, 200) : 'error' }).where(eq(schema.webhookEvents.id, ev.id))
     throw err

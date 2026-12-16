@@ -3,19 +3,61 @@ import { ROLE_LABEL } from '#shared/utils/permissions'
 
 useSeoMeta({ title: 'Dashboard — HEMA CRM' })
 const { user } = useUserSession()
-const { data: health, refresh, status } = await useFetch('/api/health')
+
+const range = ref<'7d' | '30d' | '90d'>('7d')
+const ranges = [
+  { label: '7 hari', value: '7d' },
+  { label: '30 hari', value: '30d' },
+  { label: '90 hari', value: '90d' }
+]
+const { data, status, refresh } = await useFetch('/api/reports/summary', { query: { range }, key: 'dashboard-summary' })
+
+let timer: ReturnType<typeof setTimeout> | undefined
+useRealtime((e) => {
+  if (e.type === 'lead.updated' || e.type === 'conversation.updated' || e.type === 'followup.updated') {
+    clearTimeout(timer)
+    timer = setTimeout(() => refresh(), 1500)
+  }
+})
+onBeforeUnmount(() => clearTimeout(timer))
 
 const greeting = computed(() => {
   const h = Number(new Intl.DateTimeFormat('id-ID', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Asia/Jakarta' }).format(new Date()))
   return h < 11 ? 'Selamat pagi' : h < 15 ? 'Selamat siang' : h < 18 ? 'Selamat sore' : 'Selamat malam'
 })
+const rangeLabel = computed(() => ranges.find(r => r.value === range.value)?.label ?? '')
 
-const nextUp = [
-  { icon: 'i-lucide-message-circle', title: 'Inbox WhatsApp & Instagram', phase: 'Fase 2' },
-  { icon: 'i-lucide-target', title: 'Pipeline lead & kontak', phase: 'Fase 2' },
-  { icon: 'i-lucide-sparkles', title: 'Balasan & follow-up otomatis oleh AI', phase: 'Fase 3' },
-  { icon: 'i-lucide-chart-column', title: 'Laporan kinerja CS', phase: 'Fase 4' }
-]
+function secondsLabel(s: number | null | undefined) {
+  if (s == null) return '—'
+  if (s < 60) return `${Math.round(s)} dtk`
+  return durationLabel(s * 1000)
+}
+
+const leadDelta = computed(() => {
+  const l = data.value?.leads
+  if (!l) return null
+  if (!l.previous) return l.current ? { text: 'baru', tone: 'up' as const } : null
+  const pct = Math.round(((l.current - l.previous) / l.previous) * 100)
+  return { text: `${pct > 0 ? '+' : ''}${pct}%`, tone: pct > 0 ? 'up' as const : pct < 0 ? 'down' as const : 'flat' as const }
+})
+
+const slaPct = computed(() => {
+  const f = data.value?.frt
+  return f?.responded ? Math.round((f.withinSla / f.responded) * 100) : null
+})
+
+const funnelItems = computed(() => (data.value?.funnel ?? []).map(s => ({
+  key: s.id, label: s.name, n: s.n, sub: s.value ? fmtIdr(s.value) : undefined
+})))
+const sourceItems = computed(() => (data.value?.sources ?? []).map(s => ({
+  key: s.source, label: sourceLabel(s.source), n: s.n, sub: s.won ? `${s.won} closing` : undefined
+})))
+
+const aiUsePct = computed(() => {
+  const a = data.value?.ai
+  return a?.drafts ? Math.round((a.used / a.drafts) * 100) : null
+})
+const fmtUsd = (v: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(v)
 </script>
 
 <template>
@@ -29,6 +71,36 @@ const nextUp = [
           <UColorModeButton />
         </template>
       </UDashboardNavbar>
+      <UDashboardToolbar>
+        <template #left>
+          <UTabs
+            v-model="range"
+            :items="ranges"
+            :content="false"
+            size="xs"
+            aria-label="Rentang waktu"
+          />
+        </template>
+        <template #right>
+          <UBadge
+            v-if="data?.scope === 'own'"
+            color="neutral"
+            variant="subtle"
+            icon="i-lucide-user"
+          >
+            Data saya
+          </UBadge>
+          <UButton
+            icon="i-lucide-refresh-cw"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            aria-label="Muat ulang"
+            :loading="status === 'pending'"
+            @click="refresh()"
+          />
+        </template>
+      </UDashboardToolbar>
     </template>
 
     <template #body>
@@ -37,69 +109,160 @@ const nextUp = [
           {{ greeting }}, {{ user?.name }}
         </h2>
         <p class="text-muted text-sm">
-          Kamu masuk sebagai {{ user ? ROLE_LABEL[user.role] : '' }}. Fondasi akun & keamanan sudah siap.
+          {{ user ? ROLE_LABEL[user.role] : '' }} · ringkasan {{ rangeLabel }} terakhir
         </p>
       </div>
 
-      <div class="grid gap-4 lg:grid-cols-3 items-start">
-        <UPageCard
-          title="Segera hadir"
-          description="Fitur utama yang dibangun di fase berikutnya."
-          variant="outline"
-          class="lg:col-span-2"
-        >
-          <ul class="divide-y divide-default">
-            <li
-              v-for="item in nextUp"
-              :key="item.title"
-              class="flex items-center gap-3 py-3"
-            >
-              <UIcon
-                :name="item.icon"
-                class="size-5 text-primary shrink-0"
-              />
-              <span class="flex-1 text-toned">{{ item.title }}</span>
-              <UBadge
-                color="neutral"
-                variant="subtle"
-              >
-                {{ item.phase }}
-              </UBadge>
-            </li>
-          </ul>
-        </UPageCard>
+      <div
+        v-if="data"
+        class="space-y-4"
+      >
+        <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <DashboardKpiTile
+            label="Lead baru"
+            icon="i-lucide-user-plus"
+            :value="String(data.leads.current)"
+            :delta="leadDelta"
+            hint="vs periode sebelumnya"
+            to="/leads"
+          />
+          <DashboardKpiTile
+            label="Respons pertama (median)"
+            icon="i-lucide-timer"
+            :value="secondsLabel(data.frt.medianSeconds)"
+            :hint="slaPct == null ? 'Belum ada percakapan dibalas' : `${slaPct}% dibalas ≤ ${data.frt.slaSeconds / 60} menit`"
+          />
+          <DashboardKpiTile
+            label="Closing"
+            icon="i-lucide-trophy"
+            :value="String(data.leads.won)"
+            :hint="fmtIdr(data.leads.wonValue)"
+          />
+          <DashboardKpiTile
+            label="Perlu dibalas sekarang"
+            icon="i-lucide-message-circle-warning"
+            :value="String(data.now.waiting)"
+            :hint="`${data.now.unassigned} belum diambil · ${data.now.overdueFollowups} follow-up terlambat`"
+            to="/inbox"
+          />
+        </div>
 
-        <UCard variant="outline">
-          <template #header>
-            <div class="flex items-center justify-between">
-              <span class="font-semibold text-highlighted">Status sistem</span>
-              <UButton
-                icon="i-lucide-refresh-cw"
-                color="neutral"
-                variant="ghost"
+        <div class="grid gap-4 lg:grid-cols-3 items-start">
+          <UCard class="lg:col-span-2">
+            <template #header>
+              <p class="font-semibold text-highlighted">
+                Lead baru per hari
+              </p>
+              <p class="text-xs text-muted">
+                {{ rangeLabel }} terakhir · WIB
+              </p>
+            </template>
+            <DashboardDailyBars
+              :series="data.leads.series"
+              :label="`Lead baru per hari, ${rangeLabel} terakhir`"
+            />
+          </UCard>
+
+          <UCard>
+            <template #header>
+              <p class="font-semibold text-highlighted">
+                Sumber lead
+              </p>
+            </template>
+            <DashboardHBarList
+              :items="sourceItems"
+              label="Sumber lead"
+            />
+          </UCard>
+
+          <UCard class="lg:col-span-2">
+            <template #header>
+              <p class="font-semibold text-highlighted">
+                Posisi lead per tahap
+              </p>
+              <p class="text-xs text-muted">
+                Lead yang masuk {{ rangeLabel }} terakhir, di pipeline utama
+              </p>
+            </template>
+            <DashboardHBarList
+              :items="funnelItems"
+              label="Lead per tahap pipeline"
+            />
+          </UCard>
+
+          <UCard v-if="data.ai">
+            <template #header>
+              <div class="flex items-center justify-between gap-2">
+                <p class="font-semibold text-highlighted">
+                  Asisten AI bulan ini
+                </p>
+                <UBadge
+                  :color="data.ai.configured ? 'success' : 'neutral'"
+                  variant="subtle"
+                >
+                  {{ data.ai.configured ? 'Aktif' : 'Belum dikonfigurasi' }}
+                </UBadge>
+              </div>
+            </template>
+            <dl class="grid grid-cols-2 gap-3 text-sm">
+              <div>
+                <dt class="text-muted">
+                  Draf dibuat
+                </dt>
+                <dd class="text-lg font-semibold text-highlighted tabular-nums">
+                  {{ data.ai.drafts }}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-muted">
+                  Dipakai CS
+                </dt>
+                <dd class="text-lg font-semibold text-highlighted tabular-nums">
+                  {{ data.ai.used }}<span
+                    v-if="aiUsePct != null"
+                    class="text-xs text-muted font-normal"
+                  > · {{ aiUsePct }}%</span>
+                </dd>
+              </div>
+              <div>
+                <dt class="text-muted">
+                  Dialihkan ke CS
+                </dt>
+                <dd class="text-lg font-semibold text-highlighted tabular-nums">
+                  {{ data.ai.handoffs }}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-muted">
+                  Lead dinilai
+                </dt>
+                <dd class="text-lg font-semibold text-highlighted tabular-nums">
+                  {{ data.ai.scored }}
+                </dd>
+              </div>
+            </dl>
+            <div class="mt-4 space-y-1">
+              <div class="flex justify-between text-xs">
+                <span class="text-muted">Biaya</span>
+                <span class="text-highlighted tabular-nums">{{ fmtUsd(data.ai.costUsd) }} / {{ fmtUsd(data.ai.budgetUsd) }}</span>
+              </div>
+              <UProgress
+                :model-value="Math.min(100, data.ai.budgetUsd ? (data.ai.costUsd / data.ai.budgetUsd) * 100 : 0)"
                 size="sm"
-                aria-label="Muat ulang status"
-                :loading="status === 'pending'"
-                @click="refresh()"
               />
             </div>
-          </template>
-          <ul class="space-y-2 text-sm">
-            <li
-              v-for="(state, name) in health?.checks"
-              :key="name"
-              class="flex items-center justify-between"
-            >
-              <span class="text-toned capitalize">{{ name }}</span>
-              <UBadge
-                :color="state === 'ok' ? 'success' : state === 'skipped' ? 'neutral' : 'error'"
-                variant="subtle"
-              >
-                {{ state }}
-              </UBadge>
-            </li>
-          </ul>
-        </UCard>
+          </UCard>
+        </div>
+      </div>
+      <div
+        v-else
+        class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        <USkeleton
+          v-for="i in 4"
+          :key="i"
+          class="h-24"
+        />
       </div>
     </template>
   </UDashboardPanel>

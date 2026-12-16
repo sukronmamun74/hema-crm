@@ -41,7 +41,8 @@ export default defineNuxtConfig({
       cookie: { sameSite: 'lax', secure: true, httpOnly: true }
     },
     meta: { appSecret: '', verifyToken: '', graphVersion: 'v23.0' },
-    ai: { apiKey: '', model: 'claude-opus-5-5', monthlyBudgetUsd: 50 },
+    // allowedDomains: comma separated hosts AI drafts may link to (NUXT_AI_ALLOWED_DOMAINS).
+    ai: { apiKey: '', model: 'claude-opus-5-5', monthlyBudgetUsd: 50, allowedDomains: '' },
     r2: { accountId: '', accessKeyId: '', secretAccessKey: '', bucket: '' },
     turnstile: { secretKey: '' },
     // Public lead form (FR-LEAD-01 web form): allowed embedding origins, comma separated

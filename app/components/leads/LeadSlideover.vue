@@ -113,6 +113,25 @@ async function createFollowup() {
   }
 }
 
+// AI lead score (FR-AI-02). Only AI-sourced reasons are shown; a manual score just shows who set it.
+type ScoreReasons = { source?: 'ai' | 'manual', reasons?: string[], urgency?: string, need?: string, budgetIdr?: number | null }
+const scoreInfo = computed(() => (data.value?.lead.scoreReasons ?? null) as ScoreReasons | null)
+const URGENCY: Record<string, string> = { low: 'Santai', medium: 'Sedang', high: 'Mendesak' }
+const scoring = ref(false)
+async function scoreWithAi() {
+  scoring.value = true
+  try {
+    await $fetch(`/api/leads/${props.leadId}/score`, { method: 'POST' })
+    toast.add({ title: 'Lead sudah dinilai AI', color: 'success' })
+    await refresh()
+    emit('changed')
+  } catch (err) {
+    toast.add({ title: errorMessage(err), color: 'warning' })
+  } finally {
+    scoring.value = false
+  }
+}
+
 function activityText(a: { verb: string, meta: unknown }) {
   const m = (a.meta ?? {}) as Record<string, unknown>
   if (a.verb === 'lead.stage_changed') {
@@ -176,6 +195,75 @@ function activityText(a: { verb: string, meta: unknown }) {
         >
           Alasan gagal: {{ data.lead.lostReason }}
         </p>
+
+        <div class="rounded-lg border border-default p-3 space-y-2">
+          <div class="flex items-center gap-2">
+            <UIcon
+              name="i-lucide-gauge"
+              class="size-4 text-primary"
+            />
+            <span class="text-sm font-medium text-highlighted">Skor lead</span>
+            <span class="text-lg font-semibold text-highlighted tabular-nums">{{ data.lead.score ?? '—' }}</span>
+            <UBadge
+              v-if="scoreInfo?.source"
+              :label="scoreInfo.source === 'ai' ? 'dari AI' : 'manual'"
+              color="neutral"
+              variant="subtle"
+              size="sm"
+            />
+            <UButton
+              v-if="editable"
+              class="ms-auto"
+              icon="i-lucide-sparkles"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :loading="scoring"
+              @click="scoreWithAi"
+            >
+              Nilai dengan AI
+            </UButton>
+          </div>
+          <template v-if="scoreInfo?.source === 'ai'">
+            <dl class="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+              <template v-if="scoreInfo.need">
+                <dt class="text-muted">
+                  Kebutuhan
+                </dt>
+                <dd class="text-default">
+                  {{ scoreInfo.need }}
+                </dd>
+              </template>
+              <template v-if="scoreInfo.urgency">
+                <dt class="text-muted">
+                  Urgensi
+                </dt>
+                <dd class="text-default">
+                  {{ URGENCY[scoreInfo.urgency] ?? scoreInfo.urgency }}
+                </dd>
+              </template>
+              <template v-if="scoreInfo.budgetIdr">
+                <dt class="text-muted">
+                  Perkiraan budget
+                </dt>
+                <dd class="text-default">
+                  {{ fmtIdr(scoreInfo.budgetIdr) }}
+                </dd>
+              </template>
+            </dl>
+            <ul
+              v-if="scoreInfo.reasons?.length"
+              class="text-xs text-muted list-disc ps-4 space-y-0.5"
+            >
+              <li
+                v-for="r in scoreInfo.reasons"
+                :key="r"
+              >
+                {{ r }}
+              </li>
+            </ul>
+          </template>
+        </div>
 
         <div class="grid grid-cols-2 gap-3">
           <UFormField label="Tahap">

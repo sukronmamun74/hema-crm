@@ -30,6 +30,8 @@ export default defineEventHandler(async (event) => {
       else (patch as Record<string, unknown>)[k] = body[k]
     }
     if (body.ownerId !== undefined) patch.ownerId = body.ownerId
+    // A score set by a person wins over the Intake Agent from now on (FR-LEAD-05).
+    if (body.score !== undefined && body.score !== lead.score) patch.scoreReasons = { source: 'manual', by: user.id }
     if (Object.keys(patch).length) {
       [lead] = await tx.update(schema.leads).set({ ...patch, updatedAt: new Date() }).where(eq(schema.leads.id, lead.id)).returning() as [typeof lead]
       const changed = Object.keys(patch)

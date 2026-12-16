@@ -1,6 +1,7 @@
 /**
  * BullMQ worker process (same image as the app, different command).
- * Queues: inbound (webhook items), outbound (sending + simulator statuses), followup (delayed tasks).
+ * Queues: inbound (webhook items), outbound (sending + simulator statuses), followup (delayed tasks),
+ * ai (assist drafts and lead scoring).
  * Connects to Postgres as the app role (hema_app) so RLS applies here too (SEC-WH-8).
  */
 import { Worker } from 'bullmq'
@@ -16,7 +17,8 @@ import { runFollowupTask } from '../server/services/followup'
 import { processInboundEvent } from '../server/services/inbound'
 import { applySimulatedStatus, deliverOutbound } from '../server/services/outbound'
 import { QUEUE } from '../server/services/queues'
-import type { FollowupJob, InboundJob, OutboundJob, SimStatusJob } from '../server/services/queues'
+import type { AiJob, FollowupJob, InboundJob, OutboundJob, SimStatusJob } from '../server/services/queues'
+import { runAiJob } from '../server/services/ai/jobs'
 
 const log = pino({ base: { service: 'hema-crm-worker' }, redact: { paths: REDACT_PATHS, censor: '[redacted]' } })
 const env = process.env
@@ -39,7 +41,13 @@ const ctx: ServiceCtx = {
     production: env.NODE_ENV === 'production',
     storage: storageConfig({
       accountId: env.NUXT_R2_ACCOUNT_ID, accessKeyId: env.NUXT_R2_ACCESS_KEY_ID, secretAccessKey: env.NUXT_R2_SECRET_ACCESS_KEY, bucket: env.NUXT_R2_BUCKET
-    }, env.NUXT_MEDIA_DIR || '.data/media')
+    }, env.NUXT_MEDIA_DIR || '.data/media'),
+    ai: {
+      apiKey: env.NUXT_AI_API_KEY || '',
+      model: env.NUXT_AI_MODEL || 'claude-opus-5-5',
+      monthlyBudgetUsd: Number(env.NUXT_AI_MONTHLY_BUDGET_USD) || 50,
+      allowedDomains: (env.NUXT_AI_ALLOWED_DOMAINS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
+    }
   }
 }
 
@@ -50,14 +58,15 @@ const workers = [
     const last = job.attemptsMade + 1 >= (job.opts.attempts ?? 1)
     return deliverOutbound(ctx, job.data as OutboundJob, last)
   }, { connection: redis.duplicate(), concurrency: 5, limiter: { max: 60, duration: 1000 } }),
-  new Worker<FollowupJob>(QUEUE.followup, job => runFollowupTask(ctx, job.data), { connection: redis.duplicate(), concurrency: 2 })
+  new Worker<FollowupJob>(QUEUE.followup, job => runFollowupTask(ctx, job.data), { connection: redis.duplicate(), concurrency: 2 }),
+  new Worker<AiJob>(QUEUE.ai, job => runAiJob(ctx, job.data), { connection: redis.duplicate(), concurrency: 3 })
 ]
 
 for (const w of workers) {
   w.on('failed', (job, err) => log.warn({ queue: w.name, jobId: job?.id, attempts: job?.attemptsMade, err: err.message }, 'job failed'))
   w.on('error', err => log.error({ queue: w.name, err: err.message }, 'worker error'))
 }
-log.info({ queues: workers.map(w => w.name), storage: ctx.config.storage.r2 ? 'r2' : 'local' }, 'worker started')
+log.info({ queues: workers.map(w => w.name), storage: ctx.config.storage.r2 ? 'r2' : 'local', ai: ctx.config.ai.apiKey ? 'on' : 'off' }, 'worker started')
 
 async function shutdown(signal: string) {
   log.info({ signal }, 'worker shutting down')

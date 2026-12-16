@@ -5,7 +5,7 @@ import type { Redis } from 'ioredis'
  * content through authorized APIs (SEC-SSE-1).
  */
 export interface DomainEvent {
-  type: 'message.created' | 'message.status' | 'conversation.updated' | 'lead.updated' | 'followup.updated'
+  type: 'message.created' | 'message.status' | 'conversation.updated' | 'lead.updated' | 'followup.updated' | 'ai.draft'
   workspaceId: string
   conversationId?: string
   /** Assignee at publish time; the SSE handler re-checks visibility anyway. */

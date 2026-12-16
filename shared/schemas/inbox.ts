@@ -26,7 +26,7 @@ export const messageListSchema = z.object({
 })
 
 export const sendMessageSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('text'), body: z.string().trim().min(1, 'Pesan kosong').max(4096) }).strict(),
+  z.object({ kind: z.literal('text'), body: z.string().trim().min(1, 'Pesan kosong').max(4096), aiRunId: z.string().uuid().optional() }).strict(),
   z.object({ kind: z.literal('note'), body: z.string().trim().min(1).max(4096) }).strict(),
   z.object({ kind: z.literal('template'), templateId: z.string().uuid(), params: z.array(z.string().trim().max(500)).max(10) }).strict()
 ])

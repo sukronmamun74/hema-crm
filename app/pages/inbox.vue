@@ -34,7 +34,7 @@ async function loadMore() {
 
 const refreshList = useThrottleFn(() => refresh(), 1000, true)
 const { connected } = useRealtime((e) => {
-  if (e.type !== 'lead.updated' && e.type !== 'followup.updated') void refreshList()
+  if (e.type !== 'lead.updated' && e.type !== 'followup.updated' && e.type !== 'ai.draft') void refreshList()
 })
 
 // Re-render SLA badges every 30 s.

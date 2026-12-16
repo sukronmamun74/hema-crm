@@ -18,8 +18,13 @@ export function useServices(): ServiceCtx {
       encryptionKey: cfg.encryptionKey,
       graphVersion: cfg.meta.graphVersion,
       production: !import.meta.dev && process.env.NODE_ENV === 'production',
-      storage: storageConfig(cfg.r2, cfg.mediaDir)
+      storage: storageConfig(cfg.r2, cfg.mediaDir),
+      ai: { apiKey: cfg.ai.apiKey, model: cfg.ai.model, monthlyBudgetUsd: Number(cfg.ai.monthlyBudgetUsd) || 0, allowedDomains: splitList(cfg.ai.allowedDomains) }
     }
   }
   return ctx
+}
+
+function splitList(v: unknown) {
+  return String(v ?? '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
 }

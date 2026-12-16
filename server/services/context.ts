@@ -7,6 +7,9 @@ import type { Logger } from 'pino'
 import type * as schema from '../db/schema'
 import type { StorageConfig } from './storage'
 
+/** Empty apiKey = AI disabled; every AI feature then degrades to "not configured". */
+export interface AiConfig { apiKey: string, model: string, monthlyBudgetUsd: number, allowedDomains: string[] }
+
 export type AppDb = PostgresJsDatabase<typeof schema>
 export type AppTx = Parameters<Parameters<AppDb['transaction']>[0]>[0]
 
@@ -19,6 +22,7 @@ export interface ServiceCtx {
     graphVersion: string
     storage: StorageConfig
     production: boolean
+    ai: AiConfig
   }
 }
 

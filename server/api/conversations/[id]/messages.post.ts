@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { sendMessageSchema } from '#shared/schemas/inbox'
 import { createOutboundMessage, enqueueOutbound } from '../../../services/outbound'
 import { publish } from '../../../services/events'
@@ -28,6 +28,14 @@ export default defineEventHandler(async (event) => {
         throw createError({ statusCode: 422, statusMessage: 'Sudah lewat 24 jam sejak pesan terakhir pelanggan. Gunakan template.' })
       }
       const message = await createOutboundMessage(tx, { workspaceId: user.workspaceId, conversationId: conv.id, senderType: 'user', senderUserId: user.id, body: body.body })
+      if (body.aiRunId) {
+        // FR-RPT-09: record that the CS used the AI draft and whether they edited it.
+        const [run] = await tx.select({ id: schema.aiRuns.id, output: schema.aiRuns.output }).from(schema.aiRuns).where(and(
+          eq(schema.aiRuns.id, body.aiRunId), eq(schema.aiRuns.conversationId, conv.id), isNull(schema.aiRuns.usedAt)
+        )).limit(1)
+        const reply = (run?.output as { reply?: string | null } | null)?.reply
+        if (run && reply) await tx.update(schema.aiRuns).set({ usedAt: new Date(), edited: reply.trim() !== body.body.trim() }).where(eq(schema.aiRuns.id, run.id))
+      }
       return { message, conv }
     }
     const [tpl] = await tx.select().from(schema.messageTemplates)
