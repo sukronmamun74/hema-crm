@@ -33,12 +33,12 @@
 | Realtime | Server-Sent Events (Nitro `createEventStream`) + Valkey pub/sub | Cukup untuk satu arah server→client, lewat Cloudflare tanpa konfigurasi khusus |
 | AI | **Claude API** via `@anthropic-ai/sdk` (model default `claude-opus-5-5`) | Structured output, tool use, prompt caching |
 | Meta | WhatsApp Cloud API, Instagram Messaging, Messenger, Lead Ads — Graph API (versi dikunci di config, mis. `v2x.0`) | Resmi, tidak berisiko blokir |
-| Storage | Cloudflare R2 (S3 API, `@aws-sdk/client-s3`) | Tanpa biaya egress |
+| Storage | Cloudflare R2 (S3 API via `aws4fetch` 1.x — ringan, tanpa AWS SDK; folder lokal saat dev) | Tanpa biaya egress |
 | Email | Resend / Brevo SMTP (transaksional: undangan, reset) | |
 | Chart | `nuxt-charts` / Unovis (`@unovis/vue`) | Cocok dengan Nuxt UI |
 | Ekspor | `exceljs` (XLSX), `csv-stringify` | Streaming, aman memori |
 | Tanggal | `date-fns` + `date-fns-tz` (Asia/Jakarta) | |
-| Nomor telp | `libphonenumber-js` | Normalisasi E.164 |
+| Nomor telp | `libphonenumber-js` 1.13 | Normalisasi E.164 |
 | Logging | pino (Nitro plugin) | JSON terstruktur |
 | Error tracking | Sentry (`@sentry/nuxt`) atau GlitchTip self-host | |
 | Test | Vitest + `@nuxt/test-utils`, Playwright | |

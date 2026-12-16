@@ -63,10 +63,12 @@ async function saveToken() {
 const isDev = import.meta.dev
 const simForm = reactive({ phone: '+6281298765432', name: 'Sari Wulandari', text: 'Halo kak, mau tanya harga bekam di rumah untuk daerah Bekasi?' })
 async function simSetup() {
+  if (!import.meta.dev) return
   await $fetch('/api/dev/simulate', { method: 'POST', body: { action: 'setup' } })
   await refresh()
 }
 async function simSend() {
+  if (!import.meta.dev) return
   try {
     await $fetch('/api/dev/simulate', { method: 'POST', body: { action: 'inbound', ...simForm } })
     toast.add({ title: 'Pesan simulasi dikirim. Buka Inbox.', color: 'success' })

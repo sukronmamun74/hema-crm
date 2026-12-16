@@ -57,5 +57,28 @@ Buka http://localhost:3000 dan masuk dengan akun demo (password keduanya `Demo-H
 Akun demo dan secret di atas **hanya untuk laptop**; skrip seed menolak jalan saat `NODE_ENV=production`.
 Untuk server sungguhan, buat owner pertama dengan `pnpm user:create-owner` (password & 2FA milik kamu sendiri).
 
+### Fase 2: worker, simulasi WhatsApp, dan AI
+
+Pesan masuk/keluar, follow-up, dan AI diproses oleh **worker** terpisah. Jalankan di terminal kedua:
+
+```bash
+pnpm worker:dev
+```
+
+**Tanpa nomor WhatsApp asli:** masuk sebagai owner → Pengaturan → Kanal → *Buat kanal simulasi*, lalu kirim
+"pesan pelanggan" dari form simulasi di halaman yang sama. Pesan muncul di Inbox secara realtime, lead otomatis dibuat.
+Simulator hanya ada di mode dev; build produksi tidak memuatnya.
+
+**Nomor WhatsApp asli:** isi `NUXT_META_APP_SECRET` dan `NUXT_META_VERIFY_TOKEN`, pasang webhook Meta ke
+`https://<domain>/api/webhooks/whatsapp`, lalu tambah kanal (Phone number ID, WABA ID, token) di Pengaturan → Kanal.
+
+**AI (opsional):** isi `NUXT_AI_API_KEY` (API key Claude). Opsi lain: `NUXT_AI_MODEL` (default `claude-opus-5-5`),
+`NUXT_AI_MONTHLY_BUDGET_USD` (default 50), `NUXT_AI_ALLOWED_DOMAINS` (domain yang boleh muncul sebagai link di draf AI,
+dipisah koma). Tanpa API key aplikasi tetap jalan normal; tombol AI menampilkan "AI belum dikonfigurasi".
+Isi basis pengetahuan (harga, layanan, area, FAQ) di menu **AI** — draf yang menyebut harga di luar artikel otomatis ditahan.
+
+**Form lead di website:** `POST /api/public/leads`. Atur `NUXT_LEAD_FORM_ORIGINS` (domain website, dipisah koma),
+`NUXT_LEAD_FORM_WORKSPACE_ID`, dan kunci Turnstile (wajib di produksi).
+
 Perintah lain: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `E2E_DB=1 pnpm test:e2e` (butuh DB yang sudah di-seed).
 Panduan server produksi: [docs/ops/deploy.md](docs/ops/deploy.md).

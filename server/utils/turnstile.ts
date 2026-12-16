@@ -31,7 +31,7 @@ export async function verifyTurnstile(event: H3Event, token: string | undefined)
 }
 
 export function allowedFormOrigins(event: H3Event): string[] {
-  return useRuntimeConfig(event).publicForm.origins.split(',').map(s => s.trim()).filter(Boolean)
+  return useRuntimeConfig(event).leadForm.origins.split(',').map(s => s.trim()).filter(Boolean)
 }
 
 function allowedFormHosts(event: H3Event) {

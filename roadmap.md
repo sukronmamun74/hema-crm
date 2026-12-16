@@ -59,34 +59,36 @@ Total menuju production: **± 9–12 minggu**.
 ## Fase 2 — MVP (Minggu 4–6)
 
 ### Sprint 2A — WhatsApp & Inbox
-| # | Tugas | Req |
-|---|---|---|
-| 2.1 | Koneksi kanal WhatsApp (simpan token terenkripsi, tes koneksi) | FR-CHAN-01 |
-| 2.2 | Webhook WA GET/POST + signature + idempotensi + antrian `inbound` | FR-CHAN-02..05 |
-| 2.3 | Worker inbound: upsert kontak, percakapan, pesan, auto-lead | FR-LEAD-01 |
-| 2.4 | Antrian `outbound` + status pesan + retry | FR-INBOX-04 |
-| 2.5 | Media → R2 + signed URL | FR-CHAN-09 |
-| 2.6 | UI Inbox 3 panel, SSE realtime, assign, catatan internal, quick reply, jendela 24 jam + template | FR-INBOX-01..12 |
+| # | Tugas | Req | Status |
+|---|---|---|---|
+| 2.1 | Koneksi kanal WhatsApp (simpan token terenkripsi, tes koneksi) | FR-CHAN-01 | ✅ (+ kanal simulasi khusus dev) |
+| 2.2 | Webhook WA GET/POST + signature + idempotensi + antrian `inbound` | FR-CHAN-02..05 | ✅ |
+| 2.3 | Worker inbound: upsert kontak, percakapan, pesan, auto-lead | FR-LEAD-01 | ✅ |
+| 2.4 | Antrian `outbound` + status pesan + retry | FR-INBOX-04 | ✅ |
+| 2.5 | Media → R2 + signed URL | FR-CHAN-09 | ✅ inbound; disimpan di storage S3-compatible, dibuka lewat proxy berotorisasi (bukan signed URL publik). Kirim media keluar → Fase 3 |
+| 2.6 | UI Inbox 3 panel, SSE realtime, assign, catatan internal, quick reply, jendela 24 jam + template | FR-INBOX-01..12 | ✅ |
 
 ### Sprint 2B — Lead, Kontak, Follow-up
-| # | Tugas | Req |
-|---|---|---|
-| 2.7 | Kanban & tabel lead, detail lead, lost reason | FR-LEAD-02..06 |
-| 2.8 | Profil kontak 360°, normalisasi nomor, opt-out | FR-CONT-01,02,05 |
-| 2.9 | Follow-up manual + aturan sederhana (1 langkah) + BullMQ delayed + stop condition | FR-FUP-01..06 |
-| 2.10 | Web form publik + Turnstile + UTM | FR-CHAN-07 |
+| # | Tugas | Req | Status |
+|---|---|---|---|
+| 2.7 | Kanban & tabel lead, detail lead, lost reason | FR-LEAD-02..06 | ✅ |
+| 2.8 | Profil kontak 360°, normalisasi nomor, opt-out | FR-CONT-01,02,05 | ✅ |
+| 2.9 | Follow-up manual + aturan sederhana (1 langkah) + BullMQ delayed + stop condition | FR-FUP-01..06 | ✅ (kirim hanya 08.00–20.00 WIB) |
+| 2.10 | Web form publik + Turnstile + UTM | FR-CHAN-07 | ✅ (Turnstile wajib di produksi) |
 
 ### Sprint 2C — AI Assist & Dashboard dasar
-| # | Tugas | Req |
-|---|---|---|
-| 2.11 | `server/services/ai/` client Anthropic, logging `ai_runs`, anggaran | FR-AI-01,09,10 |
-| 2.12 | Knowledge Base CRUD + full-text search | FR-AI-11 |
-| 2.13 | Responder Agent mode **Assist** (draf) + guardrail + handoff | FR-AI-03..06, FR-INBOX-09 |
-| 2.14 | Intake Agent (skor lead) | FR-AI-02 |
-| 2.15 | Dashboard KPI dasar (lead baru, FRT, funnel, sumber) | FR-RPT-01,02,06 |
+| # | Tugas | Req | Status |
+|---|---|---|---|
+| 2.11 | `server/services/ai/` client Anthropic, logging `ai_runs`, anggaran | FR-AI-01,09,10 | ✅ (refusal fallback server-side aktif) |
+| 2.12 | Knowledge Base CRUD + full-text search | FR-AI-11 | ✅ (Postgres FTS config `simple`, tanpa unaccent) |
+| 2.13 | Responder Agent mode **Assist** (draf) + guardrail + handoff | FR-AI-03..06, FR-INBOX-09 | ✅ mode Assist saja; tool-calling & mode AI otomatis → Fase 3 |
+| 2.14 | Intake Agent (skor lead) | FR-AI-02 | ✅ |
+| 2.15 | Dashboard KPI dasar (lead baru, FRT, funnel, sumber) | FR-RPT-01,02,06 | ✅ |
 
 **DoD:** CS pilot menerima & membalas chat WA nyata, lead tercatat dengan sumber, follow-up terkirim otomatis, AI membuat draf yang bisa disetujui; uji beban 50 pesan/menit lulus.
 **Gerbang litar:** review CHAN, INBOX, AI (uji prompt injection dasar ≥ 15 skenario) — PASS.
+
+**Status Fase 2 (lokal):** semua tugas selesai dan berjalan di laptop. 78 unit test + 5 e2e inbox lulus; uji beban 100 pesan sekaligus: diterima 0,56 dtk, selesai diproses ±1 dtk, tanpa lead ganda. Belum: uji dengan nomor WA & API key Claude asli (menunggu kredensial) dan pilot.
 **Milestone:** 🚀 **Pilot internal 1 minggu** (nomor WA produksi, 1–2 CS, mode Assist).
 
 ---

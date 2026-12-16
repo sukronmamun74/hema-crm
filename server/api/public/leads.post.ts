@@ -24,7 +24,7 @@ export default defineEventHandler(async (event) => {
   const phone = normalizePhone(body.phone)
   if (!phone) throw createError({ statusCode: 422, statusMessage: 'Nomor WhatsApp tidak valid' })
 
-  const cfg = useRuntimeConfig(event).publicForm
+  const cfg = useRuntimeConfig(event).leadForm
   const [ws] = cfg.workspaceId
     ? await useDb().select({ id: schema.workspaces.id }).from(schema.workspaces).where(eq(schema.workspaces.id, cfg.workspaceId)).limit(1)
     : await useDb().select({ id: schema.workspaces.id }).from(schema.workspaces).orderBy(asc(schema.workspaces.createdAt)).limit(1)
