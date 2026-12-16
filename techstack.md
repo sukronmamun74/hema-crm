@@ -17,6 +17,8 @@
 | Lapisan | Pilihan | Alasan |
 |---|---|---|
 | Runtime | Node.js 22 LTS | Didukung Nuxt 4, stabil |
+| Bahasa | TypeScript **6.x** (dikunci < 7 sampai typescript-eslint mendukung TS 7) | |
+| Font & ikon | Self-hosted dari npm: `@fontsource-variable/inter`, `@fontsource-variable/jetbrains-mono`, `@iconify-json/lucide`, `@iconify-json/simple-icons` (`ui.fonts: false`, `icon.fallbackToApi: false`) | Build reproducible, tanpa request ke CDN pihak ketiga |
 | Package manager | pnpm 10 | Cepat, lockfile ketat |
 | Framework | **Nuxt 4** (Vue 3.5, Vite, Nitro) | Full-stack satu repo: SSR + API + server routes |
 | UI | **Nuxt UI 4** (+ Tailwind CSS v4, Reka UI) | Komponen dashboard, chat, tabel, form lengkap & gratis (termasuk komponen ex-Pro) |
@@ -26,7 +28,7 @@
 | Validasi | **Zod 4** (shared client/server) | Satu sumber kontrak |
 | ORM | **Drizzle ORM** + drizzle-kit | Type-safe, SQL-like, migrasi jelas |
 | Database | **PostgreSQL 17** (Contabo VPS) | Relasional, JSONB, full-text search, RLS, pgvector nanti |
-| Cache/Queue | **Valkey 8** (Redis-compatible) + **BullMQ 5** | Delayed job untuk follow-up, retry, rate-limit |
+| Cache/Queue | **Valkey 8** (Redis-compatible) + **BullMQ 6** (ioredis 6) | Delayed job untuk follow-up, retry, rate-limit |
 | Auth | **nuxt-auth-utils** (sealed cookie session) + Argon2id (`@node-rs/argon2`) + TOTP (`otplib`) | Ringan, tanpa vendor |
 | Realtime | Server-Sent Events (Nitro `createEventStream`) + Valkey pub/sub | Cukup untuk satu arah server→client, lewat Cloudflare tanpa konfigurasi khusus |
 | AI | **Claude API** via `@anthropic-ai/sdk` (model default `claude-opus-5-5`) | Structured output, tool use, prompt caching |
@@ -44,7 +46,7 @@
 | CI/CD | GitHub Actions → build image → GHCR → deploy SSH/Watchtower | |
 | Container | Docker + Docker Compose | |
 | Reverse proxy | Cloudflare Tunnel (`cloudflared`) → Nuxt; Caddy opsional untuk header/static | Tanpa port publik |
-| Backup | pgBackRest (full mingguan + diff harian + WAL) → R2, terenkripsi | RPO ≤ 15 menit |
+| Backup | Fase 0–2: `pg_dump` harian + age → R2. Fase 3+: pgBackRest (full mingguan + diff harian + WAL) → R2, terenkripsi | RPO 24 jam → ≤ 15 menit |
 | Monitoring | Uptime Kuma, Netdata/Beszel (resource), `pg_stat_statements` | Ringan |
 
 ## 3. Modul Nuxt

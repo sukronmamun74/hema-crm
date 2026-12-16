@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secrets-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: gitleaks
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz | tar -xz gitleaks
+          ./gitleaks detect --source . --redact --no-banner
+
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --prod --audit-level high
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - name: e2e smoke
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm test:e2e
+        env:
+          NUXT_SESSION_PASSWORD: ci-only-session-password-not-a-secret-000000
+
+  image:
+    needs: [secrets-scan, check]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tags
+        id: tags
+        run: |
+          IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then T="${GITHUB_REF_NAME}"; else T="main-${GITHUB_SHA::7}"; fi
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+          echo "tag=$T" >> "$GITHUB_OUTPUT"
+      - name: Build runtime image (scan before push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: runtime
+          load: true
+          tags: ${{ steps.tags.outputs.image }}:${{ steps.tags.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Trivy scan (fail on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          image-ref: ${{ steps.tags.outputs.image }}:${{ steps.tags.outputs.tag }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Push runtime image
+        run: |
+          docker tag ${{ steps.tags.outputs.image }}:${{ steps.tags.outputs.tag }} ${{ steps.tags.outputs.image }}:latest
+          docker push ${{ steps.tags.outputs.image }}:${{ steps.tags.outputs.tag }}
+          docker push ${{ steps.tags.outputs.image }}:latest
+      - name: Build & push migrate image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: migrate
+          push: true
+          tags: |
+            ${{ steps.tags.outputs.image }}:migrate-${{ steps.tags.outputs.tag }}
+            ${{ steps.tags.outputs.image }}:migrate-latest
+          cache-from: type=gha

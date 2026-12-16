@@ -1,0 +1,61 @@
+// https://nuxt.com/docs/4.x/api/nuxt-config
+export default defineNuxtConfig({
+
+  modules: ['@nuxt/ui', '@nuxt/eslint', '@vueuse/nuxt', 'nuxt-auth-utils'],
+
+  devtools: { enabled: true },
+
+  app: {
+    head: {
+      htmlAttrs: { lang: 'id' },
+      title: 'HEMA CRM'
+    }
+  },
+
+  css: ['~/assets/css/main.css'],
+
+  // Fonts are self-hosted from npm (@fontsource-variable/*) instead of fetched from
+  // third-party CDNs at build time: reproducible builds and no external font requests.
+  ui: { fonts: false },
+
+  // Every secret comes from NUXT_* environment variables at runtime (see .env.example).
+  // Nothing under `public` may ever hold a secret: it is shipped to the browser.
+  runtimeConfig: {
+    databaseUrl: '',
+    redisUrl: '',
+    encryptionKey: '',
+    // Session password is read by nuxt-auth-utils from NUXT_SESSION_PASSWORD.
+    session: {
+      maxAge: 60 * 60 * 24 * 7,
+      cookie: { sameSite: 'lax', secure: true, httpOnly: true }
+    },
+    meta: { appSecret: '', verifyToken: '', graphVersion: 'v23.0' },
+    ai: { apiKey: '', model: 'claude-opus-5-5', monthlyBudgetUsd: 50 },
+    r2: { accountId: '', accessKeyId: '', secretAccessKey: '', bucket: '' },
+    turnstile: { secretKey: '' },
+    public: {
+      appName: 'HEMA CRM',
+      turnstileSiteKey: ''
+    }
+  },
+  compatibilityDate: '2026-12-01',
+
+  nitro: {
+    experimental: { tasks: true }
+  },
+
+  typescript: {
+    strict: true
+  },
+
+  eslint: {
+    config: { stylistic: { commaDangle: 'never', braceStyle: '1tbs' } }
+  },
+
+  // Icons are served from the installed @iconify-json/* sets, never from api.iconify.design.
+  icon: {
+    provider: 'server',
+    fallbackToApi: false,
+    clientBundle: { scan: true }
+  }
+})

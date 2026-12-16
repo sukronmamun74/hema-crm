@@ -1,0 +1,17 @@
+node_modules
+.output
+.nuxt
+.nitro
+.data
+.git
+.github
+.env
+.env.*
+!.env.example
+coverage
+playwright-report
+test-results
+docker/secrets
+docker/cloudflared/*.json
+*.md
+!README.md

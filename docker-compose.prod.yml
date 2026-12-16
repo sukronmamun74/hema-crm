@@ -1,0 +1,134 @@
+# Production (Fase 0–2: everything on one Contabo VPS; Fase 3 moves postgres to its own VPS).
+# Usage on the server:  docker compose -f docker-compose.prod.yml --env-file .env up -d
+# No service publishes a port: web traffic enters only through the Cloudflare Tunnel
+# (outbound connection), so ufw can deny all inbound except SSH (security.md §9).
+name: hema-crm
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+x-app-env: &app-env
+  env_file: .env
+  environment:
+    NODE_ENV: production
+
+services:
+  app:
+    <<: [*hardening, *app-env]
+    image: ghcr.io/sukronmamun74/hema-crm:${IMAGE_TAG:-latest}
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+    networks: [edge, backend]
+    deploy:
+      resources:
+        limits: { cpus: "2", memory: 1g }
+
+  worker:
+    <<: [*hardening, *app-env]
+    image: ghcr.io/sukronmamun74/hema-crm:${IMAGE_TAG:-latest}
+    command: ["node", ".output/worker.mjs"]
+    healthcheck: { disable: true }
+    depends_on:
+      valkey: { condition: service_healthy }
+    networks: [edge, backend]   # needs egress to Meta & Claude API
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: 512m }
+
+  migrate:
+    image: ghcr.io/sukronmamun74/hema-crm:migrate-${IMAGE_TAG:-latest}
+    env_file: .env   # drizzle.config.ts uses NUXT_DATABASE_OWNER_URL
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [backend]
+    profiles: [migrate]   # run explicitly: docker compose ... run --rm migrate
+    restart: "no"
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    shm_size: 256m
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?}
+      HEMA_OWNER_PASSWORD: ${HEMA_OWNER_PASSWORD:?}
+      HEMA_APP_PASSWORD: ${HEMA_APP_PASSWORD:?}
+      HEMA_READONLY_PASSWORD: ${HEMA_READONLY_PASSWORD:?}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --data-checksums"
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - log_connections=on
+      - -c
+      - log_min_duration_statement=500
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/01-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      retries: 10
+    deploy:
+      resources:
+        limits: { memory: 2g }
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    command:
+      - valkey-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${VALKEY_PASSWORD:?}
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - noeviction        # BullMQ jobs must never be evicted
+      - --rename-command
+      - FLUSHALL
+      - ""
+      - --rename-command
+      - CONFIG
+      - ""
+    volumes:
+      - valkeydata:/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli -a \"$$VALKEY_PASSWORD\" --no-auth-warning ping | grep PONG"]
+      interval: 10s
+      retries: 10
+    environment:
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?}
+
+  cloudflared:
+    <<: *hardening
+    image: cloudflare/cloudflared:latest
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?}
+    depends_on: [app]
+    networks: [edge]
+
+networks:
+  edge: {}                       # internet egress + cloudflared -> app
+  backend: { internal: true }    # no internet access for postgres/valkey
+
+volumes:
+  pgdata:
+  valkeydata:
