@@ -23,7 +23,7 @@ echo "==> packages"
 apt-get update -q
 apt-get -yq upgrade
 apt-get -yq install ca-certificates curl gnupg ufw fail2ban unattended-upgrades \
-  apt-listchanges needrestart wireguard zstd age rclone jq
+  apt-listchanges needrestart zstd age rclone jq
 
 echo "==> timezone & time sync (stored data is UTC; UI shows Asia/Jakarta)"
 timedatectl set-timezone UTC
@@ -60,9 +60,14 @@ ClientAliveInterval 300
 ClientAliveCountMax 2
 EOF
 sshd -t
-systemctl reload ssh
+# Ubuntu 24.04 uses socket activation: a port change needs the socket restarted.
+systemctl daemon-reload
+if systemctl is-active --quiet ssh.socket; then systemctl restart ssh.socket; fi
+systemctl restart ssh
+sleep 1
+ss -tlnp | grep -q ":$SSH_PORT " || { echo "sshd is not listening on $SSH_PORT — aborting before firewall changes" >&2; exit 1; }
 
-echo "==> firewall: deny all inbound except SSH (+ WireGuard for the app<->db link in Fase 3)"
+echo "==> firewall: deny all inbound except SSH (WireGuard 51820/udp is opened in Fase 3, not now)"
 ufw --force reset >/dev/null
 ufw default deny incoming
 ufw default allow outgoing
@@ -71,7 +76,6 @@ if [ -n "$ADMIN_IP" ]; then
 else
   ufw limit "$SSH_PORT"/tcp comment 'ssh (rate limited)'
 fi
-ufw allow 51820/udp comment 'wireguard'
 ufw --force enable
 # No 80/443: web traffic arrives through the Cloudflare Tunnel (outbound connection).
 

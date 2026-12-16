@@ -29,9 +29,16 @@ Ikuti `cloudflare.md` §2 (Tunnel), §3–6.
 ssh deploy@<IP>
 cd /opt/hema-crm
 git clone https://github.com/sukronmamun74/hema-crm.git .
-cp .env.example .env && chmod 600 .env
-nano .env        # isi semua nilai; generate rahasia: openssl rand -base64 32
+# Secret dipisah per service (app tidak boleh tahu password superuser DB / token tunnel)
+for f in app migrate postgres valkey tunnel; do cp .env.$f.example .env.$f; done
+chmod 600 .env.*[!e]          # semua kecuali *.example
+nano .env.postgres            # isi 4 password: openssl rand -base64 32 | tr -d '/+='
+nano .env.valkey              # VALKEY_PASSWORD
+nano .env.tunnel              # TUNNEL_TOKEN dari Cloudflare
+nano .env.app                 # samakan password hema_app & valkey di URL, isi NUXT_*
+nano .env.migrate             # samakan password hema_owner di URL
 # GHCR: image privat? login dulu dengan token read:packages
+export IMAGE_TAG=main-<sha7>  # tag dari CI (wajib, tidak ada default "latest")
 docker compose -f docker-compose.prod.yml pull
 docker compose -f docker-compose.prod.yml up -d postgres valkey
 docker compose -f docker-compose.prod.yml --profile migrate run --rm migrate
@@ -39,12 +46,15 @@ docker compose -f docker-compose.prod.yml up -d
 docker compose -f docker-compose.prod.yml ps
 ```
 
-Isi `.env` untuk database di compose produksi:
-```
-NUXT_DATABASE_URL=postgres://hema_app:<HEMA_APP_PASSWORD>@postgres:5432/hema
-NUXT_DATABASE_OWNER_URL=postgres://hema_owner:<HEMA_OWNER_PASSWORD>@postgres:5432/hema
-NUXT_REDIS_URL=redis://:<VALKEY_PASSWORD>@valkey:6379/0
-```
+| File | Dipakai oleh | Isi |
+|---|---|---|
+| `.env.app` | app, worker | `NUXT_*` (URL DB pakai role `hema_app`, DML saja) |
+| `.env.migrate` | migrate | `NUXT_DATABASE_OWNER_URL` saja |
+| `.env.postgres` | postgres | password superuser + 3 role |
+| `.env.valkey` | valkey | `VALKEY_PASSWORD` |
+| `.env.tunnel` | cloudflared | `TUNNEL_TOKEN` |
+
+Superuser `postgres` hanya bisa login lewat socket lokal (`docker compose exec`), tidak lewat jaringan.
 (Koneksi DB berada di network Docker `backend` yang internal; TLS DB wajib saat Fase 3 ketika DB pindah ke VPS lain.)
 
 ## E. Backup (0.9)

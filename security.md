@@ -95,7 +95,7 @@ Port 22   # boleh diganti; lebih baik akses SSH lewat Cloudflare Access/WireGuar
 
 ufw default deny incoming && ufw default allow outgoing
 ufw allow from <IP_ADMIN>/32 to any port 22 proto tcp   # atau hanya via WireGuard
-ufw allow 51820/udp                                      # WireGuard (app↔db)
+ufw allow 51820/udp                                      # WireGuard (app↔db) — baru di Fase 3
 ufw enable
 apt install -y fail2ban unattended-upgrades && dpkg-reconfigure -plow unattended-upgrades
 ```
@@ -111,7 +111,9 @@ apt install -y fail2ban unattended-upgrades && dpkg-reconfigure -plow unattended
 - Listen hanya di interface privat/WireGuard; `pg_hba.conf`: `hostssl hema hema_app 10.0.0.2/32 scram-sha-256`.
 - Role terpisah: `hema_owner` (migrasi), `hema_app` (DML saja, tanpa DDL), `hema_readonly` (laporan/BI).
 - `ssl = on`, `password_encryption = scram-sha-256`, `log_connections = on`, `pg_stat_statements`.
-- Disk VPS terenkripsi tidak tersedia default di Contabo → enkripsi di tingkat backup (pgBackRest `repo1-cipher-type=aes-256-cbc`) dan kolom rahasia di tingkat aplikasi.
+- Superuser `postgres` ditolak dari jaringan (`host all postgres all reject` di awal `pg_hba.conf`); hanya socket lokal.
+- Secret dipisah per container (`.env.app`, `.env.migrate`, `.env.postgres`, `.env.valkey`, `.env.tunnel`): app tidak pernah memegang password owner/superuser.
+- Disk VPS terenkripsi tidak tersedia default di Contabo → enkripsi di tingkat backup (Fase 0–2: age; Fase 3+: pgBackRest `repo1-cipher-type=aes-256-cbc`) dan kolom rahasia di tingkat aplikasi.
 
 ### 9.4 Valkey
 - `requirepass` panjang, `rename-command FLUSHALL ""`, `CONFIG ""`, tanpa port publik.
@@ -140,7 +142,8 @@ apt install -y fail2ban unattended-upgrades && dpkg-reconfigure -plow unattended
 ## 12. Backup & Pemulihan
 | Item | Kebijakan |
 |---|---|
-| PostgreSQL | pgBackRest: full mingguan (Minggu 02:00), diff harian, WAL archiving kontinu → R2 bucket privat terenkripsi; retensi 4 full |
+| PostgreSQL (Fase 0–2, 1 VPS) | `pg_dump` harian 02:15 WIB → zstd → age (server hanya pegang public key) → R2 dengan Bucket Lock 30 hari; **RPO 24 jam**. Detail: `docs/ops/backup.md` |
+| PostgreSQL (Fase 3+, VPS DB terpisah) | pgBackRest: full mingguan (Minggu 02:00), diff harian, WAL archiving kontinu → R2 bucket privat terenkripsi; retensi 4 full; **RPO ≤ 15 menit** |
 | Snapshot VPS | Snapshot Contabo mingguan (tambahan, bukan pengganti) |
 | Media | R2 dengan versioning / lifecycle |
 | Uji restore | Bulanan ke server staging, catat waktu (target RTO ≤ 1 jam) |

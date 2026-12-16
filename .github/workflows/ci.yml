@@ -17,19 +17,24 @@ jobs:
   secrets-scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { fetch-depth: 0 }
       - name: gitleaks
         run: |
-          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz | tar -xz gitleaks
+          V=8.28.0
+          base=https://github.com/gitleaks/gitleaks/releases/download/v$V
+          curl -sSfLO "$base/gitleaks_${V}_linux_x64.tar.gz"
+          curl -sSfLO "$base/gitleaks_${V}_checksums.txt"
+          sha256sum -c --ignore-missing "gitleaks_${V}_checksums.txt"
+          tar -xzf "gitleaks_${V}_linux_x64.tar.gz" gitleaks
           ./gitleaks detect --source . --redact --no-banner
 
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm audit --prod --audit-level high
@@ -44,21 +49,62 @@ jobs:
         env:
           NUXT_SESSION_PASSWORD: ci-only-session-password-not-a-secret-000000
 
-  image:
+  image-scan:
+    # Builds and scans the image WITHOUT registry credentials or write permissions,
+    # so a compromised scanner step cannot push anything.
     needs: [secrets-scan, check]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build runtime image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: runtime
+          load: true
+          tags: hema-crm:scan
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build migrate image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: migrate
+          load: true
+          tags: hema-crm:scan-migrate
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Trivy scan runtime (fail on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: hema-crm:scan
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Trivy scan migrate (fail on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: hema-crm:scan-migrate
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+  image-push:
+    # Rebuilds from the same build cache (identical layers) and pushes. No scanner runs here.
+    needs: [image-scan]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Tags
         id: tags
         run: |
@@ -66,30 +112,24 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then T="${GITHUB_REF_NAME}"; else T="main-${GITHUB_SHA::7}"; fi
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
           echo "tag=$T" >> "$GITHUB_OUTPUT"
-      - name: Build runtime image (scan before push)
-        uses: docker/build-push-action@v6
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push runtime image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: docker/Dockerfile
           target: runtime
-          load: true
-          tags: ${{ steps.tags.outputs.image }}:${{ steps.tags.outputs.tag }}
+          push: true
+          tags: |
+            ${{ steps.tags.outputs.image }}:${{ steps.tags.outputs.tag }}
+            ${{ steps.tags.outputs.image }}:latest
           cache-from: type=gha
-          cache-to: type=gha,mode=max
-      - name: Trivy scan (fail on HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@0.33.1
-        with:
-          image-ref: ${{ steps.tags.outputs.image }}:${{ steps.tags.outputs.tag }}
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: '1'
-      - name: Push runtime image
-        run: |
-          docker tag ${{ steps.tags.outputs.image }}:${{ steps.tags.outputs.tag }} ${{ steps.tags.outputs.image }}:latest
-          docker push ${{ steps.tags.outputs.image }}:${{ steps.tags.outputs.tag }}
-          docker push ${{ steps.tags.outputs.image }}:latest
-      - name: Build & push migrate image
-        uses: docker/build-push-action@v6
+      - name: Push migrate image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: docker/Dockerfile

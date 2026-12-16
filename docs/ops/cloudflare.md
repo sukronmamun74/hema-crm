@@ -9,7 +9,7 @@ Semua langkah memakai paket **Free**. Ganti `crm.example.com` dengan domain kamu
 
 ## 2. Cloudflare Tunnel (origin tanpa port terbuka)
 1. **Zero Trust → Networks → Tunnels → Create tunnel** → tipe *Cloudflared* → nama `hema-crm-prod`.
-2. Salin **token** → simpan di `.env` server sebagai `CLOUDFLARE_TUNNEL_TOKEN` (jangan di repo, jangan di chat).
+2. Salin **token** → simpan di `.env.tunnel` di server sebagai `TUNNEL_TOKEN` (jangan di repo, jangan di chat).
 3. **Public hostname:**
    | Hostname | Service |
    |---|---|
@@ -38,20 +38,20 @@ Urutan penting.
 
 ## 6. Turnstile
 1. **Turnstile → Add site** → domain `crm.example.com` (+ domain website untuk form lead) → mode *Managed*.
-2. Site key → `NUXT_PUBLIC_TURNSTILE_SITE_KEY`, Secret key → `NUXT_TURNSTILE_SECRET_KEY` (di `.env`).
+2. Site key → `NUXT_PUBLIC_TURNSTILE_SITE_KEY`, Secret key → `NUXT_TURNSTILE_SECRET_KEY` (keduanya di `.env.app`).
 
 ## 7. R2
 1. **R2 → Create bucket:** `hema-crm-media` (media chat) dan `hema-crm-backups` (backup DB). Keduanya **private** (tanpa public access).
 2. **Manage R2 API Tokens:** buat 2 token terpisah, masing-masing *Object Read & Write* hanya untuk satu bucket:
    - token app → bucket `hema-crm-media` → `NUXT_R2_*`
    - token backup → bucket `hema-crm-backups` → konfigurasi `rclone` di server (lihat `backup.md`)
-3. Bucket backup: aktifkan **Object lifecycle** hapus > 35 hari (cadangan untuk retensi skrip).
+3. Bucket backup: aktifkan **Bucket lock** (retensi 30 hari) dan **Object lifecycle** hapus > 35 hari. Backup tidak bisa dihapus oleh siapa pun selama 30 hari, termasuk bila token server dicuri.
 
 ## 8. Cloudflare Access (panel internal)
 Untuk Uptime Kuma / Beszel bila nanti ditambahkan: **Zero Trust → Access → Applications → Self-hosted** → hostname `ops.crm.example.com` → policy: email owner saja, login One-time PIN.
 
 ## Checklist verifikasi
 - [ ] `curl -I https://crm.example.com/api/health` → 200, header `x-content-type-options: nosniff`
-- [ ] `nmap <IP-VPS>` dari luar → hanya port SSH (dan 51820/udp) terbuka
+- [ ] `nmap <IP-VPS>` dari luar → hanya port SSH terbuka (51820/udp baru dibuka di Fase 3)
 - [ ] Webhook test Meta → 200 (tidak kena challenge)
 - [ ] 25× POST `/api/auth/login` cepat → diblokir Cloudflare

@@ -13,4 +13,8 @@ cd "$APP_DIR"
 docker compose -f docker-compose.prod.yml exec -T postgres createdb -U postgres -O hema_owner "$TARGET_DB"
 rclone cat "${R2_REMOTE}/${OBJ}" | age -d -i "$AGE_IDENTITY" | zstd -dq \
   | docker compose -f docker-compose.prod.yml exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 -q -d "$TARGET_DB"
-echo "restored ${OBJ} into ${TARGET_DB}; verify row counts, then drop it if this was a test"
+# Ownership must survive the restore, or later migrations (run as hema_owner) fail.
+BAD=$(docker compose -f docker-compose.prod.yml exec -T postgres psql -U postgres -d "$TARGET_DB" -tAc \
+  "select count(*) from pg_tables where schemaname='public' and tableowner <> 'hema_owner'")
+[ "$BAD" = "0" ] || { echo "WARNING: $BAD table(s) not owned by hema_owner" >&2; exit 1; }
+echo "restored ${OBJ} into ${TARGET_DB}; ownership ok. Verify row counts, then drop it if this was a test"

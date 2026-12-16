@@ -30,3 +30,9 @@ ALTER DEFAULT PRIVILEGES FOR ROLE hema_owner IN SCHEMA public
 ALTER DEFAULT PRIVILEGES FOR ROLE hema_owner IN SCHEMA public
   GRANT SELECT ON TABLES TO hema_readonly;
 SQL
+
+# Superuser may only log in through the local socket (docker exec / backups), never
+# over the network: a compromised app container cannot even try the postgres password.
+# First matching line wins, so prepend the reject rule.
+{ echo "host all postgres all reject"; echo "hostssl all postgres all reject"; cat "$PGDATA/pg_hba.conf"; } > "$PGDATA/pg_hba.conf.new"
+mv "$PGDATA/pg_hba.conf.new" "$PGDATA/pg_hba.conf"

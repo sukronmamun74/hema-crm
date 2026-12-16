@@ -23,3 +23,28 @@ Dibangun dengan Nuxt 4 + Nuxt UI 4, PostgreSQL (Contabo), Cloudflare, dan Claude
 - **litar** — security (`.claude/agents/litar.md`)
 
 Alur kerja keduanya ada di [CLAUDE.md](CLAUDE.md).
+
+## Jalankan di laptop (lokal, belum online)
+
+Butuh: [Node.js 22](https://nodejs.org), [pnpm](https://pnpm.io/installation), dan Git.
+Docker Desktop **opsional** (hanya untuk database & Valkey; tanpa Docker aplikasi tetap jalan, status DB "skipped").
+
+```bash
+git clone https://github.com/sukronmamun74/hema-crm.git
+cd hema-crm
+git checkout feat/infra-foundation
+pnpm install
+cp .env.example .env
+```
+
+Isi `NUXT_SESSION_PASSWORD` di `.env` dengan teks acak minimal 32 karakter, lalu:
+
+```bash
+docker compose up -d   # opsional: Postgres + Valkey lokal
+pnpm dev
+```
+
+Buka http://localhost:3000.
+
+Perintah lain: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
+Panduan server produksi: [docs/ops/deploy.md](docs/ops/deploy.md).

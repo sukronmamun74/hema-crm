@@ -1,5 +1,14 @@
 # Production (Fase 0–2: everything on one Contabo VPS; Fase 3 moves postgres to its own VPS).
-# Usage on the server:  docker compose -f docker-compose.prod.yml --env-file .env up -d
+# Usage on the server:  IMAGE_TAG=main-abc1234 docker compose -f docker-compose.prod.yml up -d
+#
+# Secrets are split per service (security review M-1) so a compromised app container
+# never sees the DB superuser/owner passwords or the tunnel token:
+#   .env.app      app + worker   (NUXT_* only, DB url uses the DML-only hema_app role)
+#   .env.migrate  migrate        (NUXT_DATABASE_OWNER_URL only)
+#   .env.postgres postgres       (superuser + role passwords)
+#   .env.valkey   valkey         (VALKEY_PASSWORD)
+#   .env.tunnel   cloudflared    (TUNNEL_TOKEN)
+# Create them from the matching *.example files; chmod 600.
 # No service publishes a port: web traffic enters only through the Cloudflare Tunnel
 # (outbound connection), so ufw can deny all inbound except SSH (security.md §9).
 name: hema-crm
@@ -15,14 +24,14 @@ x-hardening: &hardening
     options: { max-size: "10m", max-file: "5" }
 
 x-app-env: &app-env
-  env_file: .env
+  env_file: .env.app
   environment:
     NODE_ENV: production
 
 services:
   app:
     <<: [*hardening, *app-env]
-    image: ghcr.io/sukronmamun74/hema-crm:${IMAGE_TAG:-latest}
+    image: ghcr.io/sukronmamun74/hema-crm:${IMAGE_TAG:?set IMAGE_TAG, e.g. main-abc1234 or v0.1.0}
     depends_on:
       postgres: { condition: service_healthy }
       valkey: { condition: service_healthy }
@@ -33,7 +42,7 @@ services:
 
   worker:
     <<: [*hardening, *app-env]
-    image: ghcr.io/sukronmamun74/hema-crm:${IMAGE_TAG:-latest}
+    image: ghcr.io/sukronmamun74/hema-crm:${IMAGE_TAG:?set IMAGE_TAG, e.g. main-abc1234 or v0.1.0}
     command: ["node", ".output/worker.mjs"]
     healthcheck: { disable: true }
     depends_on:
@@ -44,25 +53,24 @@ services:
         limits: { cpus: "1", memory: 512m }
 
   migrate:
-    image: ghcr.io/sukronmamun74/hema-crm:migrate-${IMAGE_TAG:-latest}
-    env_file: .env   # drizzle.config.ts uses NUXT_DATABASE_OWNER_URL
+    <<: *hardening
+    image: ghcr.io/sukronmamun74/hema-crm:migrate-${IMAGE_TAG:?set IMAGE_TAG}
+    env_file: .env.migrate   # NUXT_DATABASE_OWNER_URL only
     depends_on:
       postgres: { condition: service_healthy }
     networks: [backend]
     profiles: [migrate]   # run explicitly: docker compose ... run --rm migrate
     restart: "no"
+    tmpfs: ["/tmp", "/home/node"]
 
   postgres:
-    image: postgres:17-alpine
+    image: postgres:17.12-alpine
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     shm_size: 256m
+    env_file: .env.postgres   # POSTGRES_PASSWORD, HEMA_OWNER/APP/READONLY_PASSWORD
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?}
-      HEMA_OWNER_PASSWORD: ${HEMA_OWNER_PASSWORD:?}
-      HEMA_APP_PASSWORD: ${HEMA_APP_PASSWORD:?}
-      HEMA_READONLY_PASSWORD: ${HEMA_READONLY_PASSWORD:?}
       POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --data-checksums"
     command:
       - postgres
@@ -87,25 +95,18 @@ services:
         limits: { memory: 2g }
 
   valkey:
-    image: valkey/valkey:8-alpine
+    image: valkey/valkey:8.1.13-alpine
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
+    env_file: .env.valkey     # VALKEY_PASSWORD
+    # noeviction: BullMQ jobs must never be evicted. FLUSHALL/CONFIG disabled.
     command:
-      - valkey-server
-      - --appendonly
-      - "yes"
-      - --requirepass
-      - ${VALKEY_PASSWORD:?}
-      - --maxmemory
-      - 256mb
-      - --maxmemory-policy
-      - noeviction        # BullMQ jobs must never be evicted
-      - --rename-command
-      - FLUSHALL
-      - ""
-      - --rename-command
-      - CONFIG
-      - ""
+      - sh
+      - -c
+      - >-
+        exec valkey-server --appendonly yes --requirepass "$$VALKEY_PASSWORD"
+        --maxmemory 256mb --maxmemory-policy noeviction
+        --rename-command FLUSHALL "" --rename-command CONFIG ""
     volumes:
       - valkeydata:/data
     networks: [backend]
@@ -113,15 +114,12 @@ services:
       test: ["CMD-SHELL", "valkey-cli -a \"$$VALKEY_PASSWORD\" --no-auth-warning ping | grep PONG"]
       interval: 10s
       retries: 10
-    environment:
-      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?}
 
   cloudflared:
     <<: *hardening
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.12.0   # pin; Renovate bumps it
     command: ["tunnel", "--no-autoupdate", "run"]
-    environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?}
+    env_file: .env.tunnel     # TUNNEL_TOKEN
     depends_on: [app]
     networks: [edge]
 

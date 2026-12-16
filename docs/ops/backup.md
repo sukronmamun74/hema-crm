@@ -27,8 +27,14 @@
 
 3. **Cron** (`crontab -e` sebagai deploy):
    ```
-   15 2 * * * /opt/hema-crm/scripts/server/backup-postgres.sh >> /home/deploy/hema-backup.log 2>&1
+   15 19 * * * /opt/hema-crm/scripts/server/backup-postgres.sh >> /home/deploy/hema-backup.log 2>&1
    ```
+   Jam server UTC → 19:15 UTC = **02:15 WIB**.
+
+4. **Lindungi backup dari penghapusan** (penting bila server diretas / ransomware):
+   - R2 → bucket `hema-crm-backups` → **Settings → Bucket lock rules** → retensi **30 hari** untuk prefix `postgres/`.
+   - **Object lifecycle**: hapus objek > 35 hari.
+   - Skrip backup tidak menghapus apa pun; retensi diurus R2.
 
 ## Uji restore (wajib sebelum Fase 0 dianggap selesai, lalu bulanan)
 ```bash
@@ -39,4 +45,6 @@ docker compose -f docker-compose.prod.yml exec postgres psql -U postgres -d hema
 docker compose -f docker-compose.prod.yml exec postgres dropdb -U postgres hema_restore_test
 shred -u /tmp/hema-backup.key                               # hapus private key dari server lagi
 ```
+Skrip restore otomatis memeriksa semua tabel tetap dimiliki `hema_owner` (supaya migrasi berikutnya tidak gagal).
+Lakukan uji restore bulanan di **server staging**, bukan produksi, agar private key age tidak pernah menyentuh produksi.
 Catat tanggal & durasi restore di `docs/ops/restore-log.md`.
