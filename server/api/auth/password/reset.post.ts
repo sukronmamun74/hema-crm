@@ -26,6 +26,9 @@ export default defineEventHandler(async (event) => {
       .where(and(eq(schema.passwordResets.id, row.r.id), isNull(schema.passwordResets.usedAt)))
       .returning({ id: schema.passwordResets.id })
     if (!claimed.length) throw createError({ statusCode: 400, statusMessage: 'Tautan sudah dipakai' })
+    // Any other outstanding reset link for this user dies with this reset (litar F6).
+    await tx.update(schema.passwordResets).set({ usedAt: new Date() })
+      .where(and(eq(schema.passwordResets.userId, row.u.id), isNull(schema.passwordResets.usedAt)))
     await tx.update(schema.users).set({
       passwordHash,
       passwordChangedAt: new Date(),

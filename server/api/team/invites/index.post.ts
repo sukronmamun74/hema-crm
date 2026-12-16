@@ -24,7 +24,7 @@ export default defineEventHandler(async (event) => {
     expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000)
   }).returning({ id: schema.invites.id })
 
-  const link = `${getRequestURL(event).origin}/accept-invite?token=${token}`
+  const link = `${siteUrl(event)}/accept-invite?token=${token}`
   const emailed = await sendMail({ to: email, subject: `Undangan bergabung ke HEMA CRM`, text: `Buka tautan ini dalam 48 jam: ${link}`, link })
   await audit(event, { action: 'team.invite_created', targetType: 'invite', targetId: invite!.id, meta: { role } })
   setHeader(event, 'Cache-Control', 'no-store')

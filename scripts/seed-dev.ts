@@ -20,25 +20,30 @@ async function main() {
   const url = process.env.NUXT_DATABASE_URL
   const key = process.env.NUXT_ENCRYPTION_KEY
   if (!url || !key) throw new Error('NUXT_DATABASE_URL and NUXT_ENCRYPTION_KEY are required')
+  // The demo accounts use a public password and TOTP secret: only ever seed a local database.
+  const host = new URL(url).hostname
+  if (!['127.0.0.1', 'localhost', '::1', '[::1]', 'postgres'].includes(host)) {
+    throw new Error(`seed-dev refuses to seed non-local database host "${host}"`)
+  }
   const password = process.env.SEED_PASSWORD ?? 'Demo-Hema-2026!'
 
   const client = postgres(url, { max: 1 })
   const db = drizzle(client, { schema })
   try {
-    const [exists] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, 'owner@hema.test')).limit(1)
-    if (exists) {
-      console.log('seed: already present')
-      return
-    }
     const passwordHash = await hashPassword(password)
-    const { workspace } = await createWorkspaceWithOwner(db, {
+    const [existing] = await db.select({ workspaceId: schema.users.workspaceId }).from(schema.users).where(eq(schema.users.email, 'owner@hema.test')).limit(1)
+    const workspaceId = existing?.workspaceId ?? (await createWorkspaceWithOwner(db, {
       workspace: 'Bekam Home Care (demo)',
       name: 'Pemilik Demo',
       email: 'owner@hema.test',
       passwordHash,
       totpSecretEnc: encryptString(DEV_TOTP_SECRET, key)
-    })
-    await db.insert(schema.users).values({ workspaceId: workspace.id, email: 'cs@hema.test', name: 'Rina CS', role: 'agent', passwordHash })
+    })).workspace.id
+    // cs@: everyday agent. lockout@: viewer used by e2e to exercise the account lockout.
+    await db.insert(schema.users).values([
+      { workspaceId, email: 'cs@hema.test', name: 'Rina CS', role: 'agent', passwordHash },
+      { workspaceId, email: 'lockout@hema.test', name: 'Uji Kunci', role: 'viewer', passwordHash }
+    ]).onConflictDoNothing({ target: schema.users.email })
     console.log(`seed: owner@hema.test / cs@hema.test, password "${password}", owner TOTP secret ${DEV_TOTP_SECRET}`)
   } finally {
     await client.end()

@@ -13,3 +13,14 @@ export function clientIp(event: H3Event): string | null {
 export function userAgent(event: H3Event): string | null {
   return getHeader(event, 'user-agent')?.slice(0, 300) ?? null
 }
+
+/**
+ * Base URL for links we send out (invites, password reset). Uses NUXT_SITE_URL; the request's
+ * Host header is only trusted in development, so a spoofed Host cannot poison emailed links.
+ */
+export function siteUrl(event: H3Event): string {
+  const configured = useRuntimeConfig(event).siteUrl
+  if (configured) return configured.replace(/\/+$/, '')
+  if (import.meta.dev || process.env.NODE_ENV !== 'production') return getRequestURL(event).origin
+  throw createError({ statusCode: 500, statusMessage: 'NUXT_SITE_URL is not configured' })
+}

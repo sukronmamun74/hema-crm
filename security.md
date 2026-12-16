@@ -180,7 +180,8 @@ apt install -y fail2ban unattended-upgrades && dpkg-reconfigure -plow unattended
 3. **Eradikasi:** patch, deploy ulang dari image bersih.
 4. **Pemulihan:** restore data bila perlu, verifikasi integritas.
 5. **Notifikasi:** pemilik, subjek data & otoritas (≤ 3×24 jam bila data pribadi bocor).
-6. **Post-mortem** ≤ 5 hari kerja; update dokumen ini.
+6. **Akun terkunci / owner dikunci orang lain** (5× gagal → kunci 15 menit): dari server jalankan `pnpm user:unlock <email>` (tercatat di audit log). Bila terus berulang, cek `user.login_failed` di audit log dan blokir IP-nya di Cloudflare; Turnstile setelah 3 gagal dipasang bersama Turnstile login (Fase 2).
+7. **Post-mortem** ≤ 5 hari kerja; update dokumen ini.
 
 ## 16. Pengujian Keamanan
 | Kapan | Aktivitas |

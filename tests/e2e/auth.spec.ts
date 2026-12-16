@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { AGENT, HAS_DB, OWNER, PASSWORD, loginApi, loginOwnerUi, loginUi } from './helpers'
+import { AGENT, HAS_DB, OWNER, PASSWORD, freshWindow, loginApi, loginOwnerUi, loginUi, totp } from './helpers'
 
 // Needs Postgres + Valkey with `pnpm db:migrate && pnpm db:seed` (set E2E_DB=1).
 test.skip(!HAS_DB, 'E2E_DB=1 not set')
@@ -84,4 +84,32 @@ test('owner must pass 2FA, then can invite; agent accepts and has no team access
   await page.getByRole('menuitem', { name: 'Keluar' }).click()
   await page.waitForURL('**/login')
   expect((await page.request.get('/api/team')).status()).toBe(401)
+})
+
+// Spoofed CF-Connecting-IP keeps these bursts under the per-IP limiter; the app trusts that
+// header because production traffic only arrives through the Cloudflare Tunnel.
+const ip = (n: number) => ({ 'cf-connecting-ip': `198.51.100.${n}` })
+
+test('one TOTP code cannot be replayed by concurrent requests', async ({ playwright, baseURL }) => {
+  test.setTimeout(60_000)
+  const clients = await Promise.all([1, 2, 3, 4].map(n => playwright.request.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL!, ...ip(10 + n) } })))
+  for (const c of clients) {
+    const r = await c.post('/api/auth/login', { data: { email: OWNER, password: PASSWORD } })
+    expect((await r.json()).next).toBe('2fa')
+  }
+  await freshWindow()
+  const code = totp()
+  const results = await Promise.all(clients.map(c => c.post('/api/auth/2fa/verify', { data: { code } })))
+  expect(results.filter(r => r.ok()).length).toBe(1)
+  await Promise.all(clients.map(c => c.dispose()))
+})
+
+test('concurrent wrong passwords still trigger the lockout', async ({ playwright, baseURL }) => {
+  const email = 'lockout@hema.test'
+  const c = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL! } })
+  await Promise.all([1, 2, 3, 4, 5, 6, 7].map(n =>
+    c.post('/api/auth/login', { data: { email, password: 'Salah-Banget-123' }, headers: ip(30 + n) })))
+  const right = await c.post('/api/auth/login', { data: { email, password: PASSWORD }, headers: ip(40) })
+  expect(right.status()).toBe(401)
+  await c.dispose()
 })

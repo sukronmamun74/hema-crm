@@ -1,4 +1,4 @@
-import { and, count, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { memberUpdateSchema } from '#shared/schemas/auth'
 import { assignableRoles } from '#shared/utils/permissions'
@@ -24,17 +24,28 @@ export default defineEventHandler(async (event) => {
   }
 
   const losesOwner = target.role === 'owner' && ((body.role && body.role !== 'owner') || body.active === false)
-  if (losesOwner) {
-    const [{ n }] = await db.select({ n: count() }).from(schema.users).where(and(
-      eq(schema.users.workspaceId, user.workspaceId), eq(schema.users.role, 'owner'), eq(schema.users.active, true), isNull(schema.users.deletedAt)
-    )) as [{ n: number }]
-    if (n <= 1) throw createError({ statusCode: 400, statusMessage: 'Harus ada minimal satu owner aktif' })
-  }
+  const losesInviteRight = (body.active === false) || (body.role !== undefined && !['owner', 'admin'].includes(body.role))
 
-  await db.update(schema.users).set({
-    ...(body.role ? { role: body.role } : {}),
-    ...(body.active !== undefined ? { active: body.active } : {})
-  }).where(eq(schema.users.id, id))
+  await db.transaction(async (tx) => {
+    if (losesOwner) {
+      // Lock the workspace's active owner rows so two owners demoting each other at the same
+      // time cannot leave the workspace with none (litar F8).
+      const owners = await tx.select({ id: schema.users.id }).from(schema.users).where(and(
+        eq(schema.users.workspaceId, user.workspaceId), eq(schema.users.role, 'owner'), eq(schema.users.active, true), isNull(schema.users.deletedAt)
+      )).for('update')
+      if (owners.length <= 1) throw createError({ statusCode: 400, statusMessage: 'Harus ada minimal satu owner aktif' })
+    }
+    await tx.update(schema.users).set({
+      ...(body.role ? { role: body.role } : {}),
+      ...(body.active !== undefined ? { active: body.active } : {})
+    }).where(eq(schema.users.id, id))
+    // A removed/demoted admin's outstanding invites must not outlive their access (litar F7).
+    if (losesInviteRight) {
+      await tx.update(schema.invites).set({ revokedAt: new Date() }).where(and(
+        eq(schema.invites.invitedBy, id), isNull(schema.invites.acceptedAt), isNull(schema.invites.revokedAt)
+      ))
+    }
+  })
   if (body.active === false) await revokeAllSessions(id)
 
   await audit(event, {

@@ -24,7 +24,8 @@
     "worker:dev": "tsx watch worker/index.ts",
     "prepare": "simple-git-hooks || true",
     "user:create-owner": "tsx scripts/create-owner.ts",
-    "db:seed": "tsx scripts/seed-dev.ts"
+    "db:seed": "tsx scripts/seed-dev.ts",
+    "user:unlock": "tsx scripts/unlock-user.ts"
   },
   "simple-git-hooks": {
     "pre-commit": "pnpm lint && (command -v gitleaks >/dev/null && gitleaks protect --staged --redact || true)"

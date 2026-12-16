@@ -8,12 +8,14 @@ export default defineEventHandler(async (event) => {
   if (!pending || pending.exp < Date.now()) {
     throw createError({ statusCode: 401, statusMessage: 'Sesi verifikasi habis, silakan masuk ulang' })
   }
+  await enforceRateLimit(event, `2fa:ip:${clientIp(event)}`, 10, 60)
   await enforceRateLimit(event, `2fa:${pending.userId}`, 5, 5 * 60)
+  await enforceRateLimit(event, `2fa-day:${pending.userId}`, 20, 24 * 60 * 60)
   const { code } = await readValidatedBody(event, twoFactorVerifySchema.parse)
 
   const db = useDb()
   const [user] = await db.select().from(schema.users).where(eq(schema.users.id, pending.userId)).limit(1)
-  if (!user?.totpSecretEnc || !user.active || user.deletedAt) {
+  if (!user?.totpSecretEnc || !user.active || user.deletedAt || isLocked(user)) {
     await clearUserSession(event)
     throw createError({ statusCode: 401, statusMessage: 'Silakan masuk ulang' })
   }
@@ -21,8 +23,7 @@ export default defineEventHandler(async (event) => {
   let method: 'totp' | 'backup' | null = null
   const step = checkTotp(decryptSecret(user.totpSecretEnc), code, user.totpLastTimeStep)
   if (step !== null) {
-    await db.update(schema.users).set({ totpLastTimeStep: step }).where(eq(schema.users.id, user.id))
-    method = 'totp'
+    if (await claimTotpStep(user.id, step)) method = 'totp'
   } else {
     const [used] = await db.update(schema.backupCodes)
       .set({ usedAt: new Date() })
@@ -36,6 +37,7 @@ export default defineEventHandler(async (event) => {
   }
 
   if (!method) {
+    await registerAuthFailure(event, user)
     await audit(event, { action: 'user.2fa_failed', workspaceId: user.workspaceId, userId: user.id })
     throw createError({ statusCode: 401, statusMessage: 'Kode tidak valid' })
   }

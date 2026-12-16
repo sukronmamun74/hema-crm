@@ -15,7 +15,7 @@ export default defineEventHandler(async (event) => {
 
   const codes = newBackupCodes()
   await db.transaction(async (tx) => {
-    await tx.update(schema.users).set({ totpLastTimeStep: step }).where(eq(schema.users.id, user.id))
+    if (!await claimTotpStep(user.id, step, tx)) throw createError({ statusCode: 400, statusMessage: 'Kode tidak valid' })
     await tx.delete(schema.backupCodes).where(eq(schema.backupCodes.userId, user.id))
     await tx.insert(schema.backupCodes).values(codes.hashes.map(codeHash => ({ userId: user.id, codeHash })))
   })

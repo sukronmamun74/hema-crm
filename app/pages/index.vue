@@ -41,7 +41,7 @@ const nextUp = [
         </p>
       </div>
 
-      <div class="grid gap-4 lg:grid-cols-3">
+      <div class="grid gap-4 lg:grid-cols-3 items-start">
         <UPageCard
           title="Segera hadir"
           description="Fitur utama yang dibangun di fase berikutnya."
@@ -69,19 +69,20 @@ const nextUp = [
           </ul>
         </UPageCard>
 
-        <UPageCard
-          variant="outline"
-          title="Status sistem"
-        >
-          <template #links>
-            <UButton
-              icon="i-lucide-refresh-cw"
-              color="neutral"
-              variant="ghost"
-              aria-label="Muat ulang status"
-              :loading="status === 'pending'"
-              @click="refresh()"
-            />
+        <UCard variant="outline">
+          <template #header>
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-highlighted">Status sistem</span>
+              <UButton
+                icon="i-lucide-refresh-cw"
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                aria-label="Muat ulang status"
+                :loading="status === 'pending'"
+                @click="refresh()"
+              />
+            </div>
           </template>
           <ul class="space-y-2 text-sm">
             <li
@@ -98,7 +99,7 @@ const nextUp = [
               </UBadge>
             </li>
           </ul>
-        </UPageCard>
+        </UCard>
       </div>
     </template>
   </UDashboardPanel>

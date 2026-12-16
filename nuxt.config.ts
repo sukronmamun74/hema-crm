@@ -21,6 +21,8 @@ export default defineNuxtConfig({
   // Every secret comes from NUXT_* environment variables at runtime (see .env.example).
   // Nothing under `public` may ever hold a secret: it is shipped to the browser.
   runtimeConfig: {
+    // Public base URL used in emailed links (NUXT_SITE_URL). Never derived from the Host header.
+    siteUrl: '',
     databaseUrl: '',
     redisUrl: '',
     encryptionKey: '',
