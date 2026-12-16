@@ -9,8 +9,12 @@ import { publish } from '../events'
 import { FALLBACK_BETA, aiAvailability, anthropic, errorLabel, escapeData, usageOf } from './core'
 import { checkDraft, isComplaint } from './guardrails'
 import { searchKb } from './kb'
+import type { KbHit } from './kb'
 import { costUsd } from './pricing'
-import { RESPONDER_VERSION, responderSystem } from './prompts'
+import { RESPONDER_AUTO_VERSION, RESPONDER_VERSION, responderAutoSystem, responderSystem } from './prompts'
+import type { BetaContentBlockParam, BetaMessageParam, BetaTool, BetaToolResultBlockParam } from '@anthropic-ai/sdk/resources/beta/messages/messages'
+import { createOutboundMessage, enqueueOutbound } from '../outbound'
+import { canSendFreeText } from '../window'
 
 const MAX_MSG_CHARS = 1000
 
@@ -35,10 +39,21 @@ export async function draftReply(ctx: ServiceCtx, input: { workspaceId: string, 
   const cfg = ctx.config.ai
   const prep = await inWorkspace(ctx.db, input.workspaceId, async (tx) => {
     const avail = await aiAvailability(tx, cfg)
-    if (avail.state !== 'ok') return { skip: avail.state } as const
     const [conv] = await tx.select().from(schema.conversations).where(eq(schema.conversations.id, input.conversationId)).limit(1)
+    if (avail.state !== 'ok') {
+      // AI mode with AI unavailable: hand the chat to a person instead of leaving it unanswered (FR-AI-12).
+      if (conv?.mode === 'ai' && conv.status === 'open') {
+        await tx.update(schema.conversations).set({ mode: 'human', updatedAt: new Date() }).where(eq(schema.conversations.id, conv.id))
+        await tx.insert(schema.activities).values({
+          workspaceId: input.workspaceId, actorType: 'ai', verb: 'ai.handoff', objectType: 'conversation', objectId: conv.id,
+          meta: { status: avail.state, reason: avail.state === 'budget' ? 'Budget AI bulan ini habis' : 'AI tidak aktif' }
+        })
+        return { skip: avail.state, handedOff: conv } as const
+      }
+      return { skip: avail.state } as const
+    }
     if (!conv || conv.status !== 'open') return { skip: 'skipped' } as const
-    if (!input.force && conv.mode !== 'assist') return { skip: 'skipped' } as const
+    if (!input.force && conv.mode !== 'assist' && conv.mode !== 'ai') return { skip: 'skipped' } as const
     const [contact] = await tx.select().from(schema.contacts).where(eq(schema.contacts.id, conv.contactId)).limit(1)
     if (!contact || contact.optOutAt || contact.anonymizedAt) return { skip: 'skipped' } as const
     const history = (await tx.select({ direction: schema.messages.direction, senderType: schema.messages.senderType, body: schema.messages.body, mediaMime: schema.messages.mediaMime, createdAt: schema.messages.createdAt })
@@ -55,12 +70,15 @@ export async function draftReply(ctx: ServiceCtx, input: { workspaceId: string, 
       .from(schema.leads).where(and(eq(schema.leads.contactId, contact.id), eq(schema.leads.status, 'open'))).limit(1)
     return { conv, contact, history, kb, lead, businessName: workspace?.name ?? 'bisnis kami', lastInbound: history.filter(m => m.direction === 'in').at(-1)?.body ?? '' }
   })
-  if ('skip' in prep) return { status: prep.skip ?? 'skipped' }
+  if ('skip' in prep) {
+    if ('handedOff' in prep && prep.handedOff) {
+      await publish(ctx.redis, { type: 'conversation.updated', workspaceId: input.workspaceId, conversationId: prep.handedOff.id, assigneeId: prep.handedOff.assigneeId })
+    }
+    return { status: prep.skip ?? 'skipped' }
+  }
 
   const { conv, contact, history, kb, lead, businessName, lastInbound } = prep
-  const kbBlock = kb.length
-    ? kb.map(a => `<article id="${a.id}" title="${escapeData(a.title)}">\n${escapeData(a.body)}\n</article>`).join('\n')
-    : '(tidak ada artikel yang relevan)'
+  const kbBlock = kbXml(kb)
   const convBlock = history.map((m) => {
     // Long messages are trimmed: they rarely help a reply and would inflate cost (SEC-AI-5).
     const raw = m.body ?? (m.mediaMime ? `[lampiran ${m.mediaMime}]` : '')
@@ -68,6 +86,9 @@ export async function draftReply(ctx: ServiceCtx, input: { workspaceId: string, 
     return m.direction === 'in' ? `<customer_message>${text}</customer_message>` : `<cs_message>${text}</cs_message>`
   }).join('\n')
   const contactBlock = `nama: ${escapeData(contact.name ?? '-')}${lead?.title ? `\nminat: ${escapeData(lead.title)}` : ''}${lead?.product ? `\nproduk: ${escapeData(lead.product)}` : ''}`
+  if (conv.mode === 'ai' && !input.force) {
+    return autoReply(ctx, { workspaceId: input.workspaceId, conv, lead: lead ?? null, kb, lastInbound, businessName, userContent: `<kb>\n${kbBlock}\n</kb>\n\n<contact>\n${contactBlock}\n</contact>\n\n<conversation>\n${convBlock}\n</conversation>\n\nBalas pesan terakhir pelanggan ini.` })
+  }
 
   const started = Date.now()
   let runRow: Partial<typeof schema.aiRuns.$inferInsert> & { status: typeof schema.aiRuns.$inferInsert['status'] }
@@ -142,4 +163,203 @@ export async function draftReply(ctx: ServiceCtx, input: { workspaceId: string, 
   })
   await publish(ctx.redis, { type: 'ai.draft', workspaceId: input.workspaceId, conversationId: conv.id, assigneeId: conv.assigneeId })
   return { status: runRow.status, runId: run.id }
+}
+
+function kbXml(kb: KbHit[]) {
+  return kb.length
+    ? kb.map(a => `<article id="${a.id}" title="${escapeData(a.title)}">\n${escapeData(a.body)}\n</article>`).join('\n')
+    : '(tidak ada artikel yang relevan)'
+}
+
+// ---------------------------------------------------------------------------------------------
+// AI mode (FR-AI-04, FR-AI-07): the reply is sent without a human in between, so every
+// guardrail failure, low confidence, complaint or refusal hands the chat to a person instead.
+
+export const HANDOFF_TEXT = 'Sebentar ya Kak, saya sambungkan ke tim kami. Mohon ditunggu 🙏'
+const AUTO_MAX_TURNS = 4
+const MAX_SEARCHES = 2
+
+// Strict schemas: the model can only produce these shapes. The workspace is never a tool
+// argument; it comes from the job (SEC-AI-3).
+export const AUTO_TOOLS: BetaTool[] = [
+  {
+    name: 'search_kb',
+    description: 'Cari artikel di basis pengetahuan bisnis (layanan, harga, jadwal, area layanan, kebijakan). Pakai bila <kb> belum memuat jawaban.',
+    strict: true,
+    input_schema: { type: 'object', properties: { query: { type: 'string', description: 'Kata kunci pencarian, maksimal 100 karakter.' } }, required: ['query'], additionalProperties: false }
+  },
+  {
+    name: 'handoff_to_human',
+    description: 'Serahkan percakapan ke CS manusia: pelanggan komplain/marah, minta bicara dengan orang, masalah pembayaran, medis/keamanan, atau informasi tidak tersedia.',
+    strict: true,
+    input_schema: { type: 'object', properties: { reason: { type: 'string', description: 'Alasan singkat untuk CS, Bahasa Indonesia.' } }, required: ['reason'], additionalProperties: false }
+  }
+]
+const SearchInput = z.object({ query: z.string().max(500) })
+const HandoffInput = z.object({ reason: z.string().max(500) })
+
+type Conv = typeof schema.conversations.$inferSelect
+
+/** Content blocks of a parsed response, as request params (drops SDK-only fields like parsed_output). */
+function asParams(content: { type: string }[]): BetaContentBlockParam[] {
+  return content.map(b => (b.type === 'text' ? { type: 'text', text: (b as unknown as { text: string }).text } : b) as BetaContentBlockParam)
+}
+
+async function autoReply(ctx: ServiceCtx, input: { workspaceId: string, conv: Conv, lead: { id: string } | null, kb: KbHit[], lastInbound: string, businessName: string, userContent: string }): Promise<DraftResult> {
+  const cfg = ctx.config.ai
+  const started = Date.now()
+  const messages: BetaMessageParam[] = [{ role: 'user', content: input.userContent }]
+  const seen = new Map(input.kb.map(a => [a.id, a]))
+  const totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }
+  let model = cfg.model
+  let stopReason: string | null = null
+  let searches = 0
+  let handoffReason: string | null = null
+  let reply: string | null = null
+  let confidence: number | null = null
+  let findings: string[] = []
+  let kbUsed: string[] = []
+  let error: string | null = null
+  let refused = false
+
+  try {
+    for (let turn = 0; turn < AUTO_MAX_TURNS; turn++) {
+      const res = await anthropic(cfg).beta.messages.create({
+        model: cfg.model,
+        max_tokens: 8000,
+        betas: [FALLBACK_BETA],
+        fallbacks: 'default',
+        // Tools + system are stable and cached; the top-level marker also caches the growing
+        // conversation between tool turns.
+        cache_control: { type: 'ephemeral' },
+        output_config: { effort: 'low', format: betaZodOutputFormat(DraftSchema) },
+        system: [{ type: 'text', text: responderAutoSystem(input.businessName) }],
+        tools: AUTO_TOOLS,
+        tool_choice: { type: 'auto' },
+        messages
+      })
+      const u = usageOf(res.usage)
+      totals.input += u.input
+      totals.output += u.output
+      totals.cacheRead += u.cacheRead
+      totals.cacheWrite += u.cacheWrite
+      totals.cost += costUsd(res.model, u)
+      model = res.model
+      stopReason = res.stop_reason
+
+      if (res.stop_reason === 'refusal') {
+        refused = true
+        handoffReason = 'AI menolak permintaan ini'
+        error = res.stop_details?.category ?? 'refusal'
+        break
+      }
+      if (res.stop_reason === 'tool_use') {
+        const results: BetaToolResultBlockParam[] = []
+        for (const block of res.content) {
+          if (block.type !== 'tool_use') continue
+          if (block.name === 'handoff_to_human') {
+            handoffReason = HandoffInput.safeParse(block.input).data?.reason.slice(0, 200) || 'AI meminta bantuan CS'
+          } else if (block.name === 'search_kb' && searches < MAX_SEARCHES) {
+            searches++
+            const q = SearchInput.safeParse(block.input)
+            const hits = q.success ? await inWorkspace(ctx.db, input.workspaceId, tx => searchKb(tx, q.data.query.slice(0, 100))) : []
+            for (const h of hits) seen.set(h.id, h)
+            results.push({ type: 'tool_result', tool_use_id: block.id, content: q.success ? kbXml(hits) : 'Input tidak valid', is_error: !q.success })
+          } else {
+            results.push({ type: 'tool_result', tool_use_id: block.id, content: 'Batas pencarian tercapai. Jawab dengan informasi yang ada atau serahkan ke CS.', is_error: true })
+          }
+        }
+        if (handoffReason) break
+        messages.push({ role: 'assistant', content: asParams(res.content) }, { role: 'user', content: results })
+        continue
+      }
+      // Final answer: the last text block holds the JSON (structured output). Earlier text
+      // blocks (a short preamble before a tool call) are ignored.
+      const lastText = [...res.content].reverse().find(b => b.type === 'text')
+      const parsed = DraftSchema.safeParse(safeJson(lastText?.type === 'text' ? lastText.text : ''))
+      if (!parsed.success) {
+        error = res.stop_reason === 'max_tokens' ? 'max_tokens' : 'invalid_output'
+        handoffReason = 'AI gagal menyusun jawaban'
+        break
+      }
+      const d = parsed.data
+      confidence = Math.min(1, Math.max(0, d.confidence))
+      kbUsed = d.kb_used.filter(id => seen.has(id))
+      findings = checkDraft(d.reply, [...seen.values()].map(a => `${a.title}\n${a.body}`).join('\n'), cfg.allowedDomains)
+      if (findings.length) handoffReason = 'Jawaban AI diblokir pengaman'
+      else if (d.handoff) handoffReason = d.handoff_reason?.slice(0, 200) || 'AI meminta bantuan CS'
+      else if (isComplaint(input.lastInbound)) handoffReason = 'Pelanggan terdeteksi komplain'
+      else if (confidence < CONFIDENCE_THRESHOLD) handoffReason = 'AI kurang yakin'
+      else reply = d.reply.trim().slice(0, 2000)
+      break
+    }
+    if (!reply && !handoffReason) handoffReason = 'AI butuh terlalu banyak langkah'
+  } catch (err) {
+    if (!(err instanceof Anthropic.APIError) && !(err instanceof Error)) throw err
+    ctx.log.warn({ err: errorLabel(err), name: (err as Error).name, conversationId: input.conv.id }, 'ai auto reply failed')
+    error = errorLabel(err)
+    handoffReason = 'AI sedang bermasalah'
+  }
+
+  const status: DraftResult['status'] = reply ? 'ok' : refused ? 'refused' : error ? 'error' : findings.length ? 'blocked' : 'handoff'
+  const outcome = await inWorkspace(ctx.db, input.workspaceId, async (tx) => {
+    // Re-read: a CS may have taken over or answered while the model was thinking.
+    const [conv] = await tx.select().from(schema.conversations).where(eq(schema.conversations.id, input.conv.id)).limit(1)
+    const [lastMsg] = await tx.select({ direction: schema.messages.direction }).from(schema.messages)
+      .where(and(eq(schema.messages.conversationId, input.conv.id), eq(schema.messages.isInternalNote, false)))
+      .orderBy(desc(schema.messages.createdAt)).limit(1)
+    const stillOurs = !!conv && conv.status === 'open' && conv.mode === 'ai' && lastMsg?.direction === 'in'
+    const canSend = stillOurs && canSendFreeText(conv.channel, conv.lastInboundAt)
+    const text = reply ?? HANDOFF_TEXT
+    const msg = canSend ? await createOutboundMessage(tx, { workspaceId: input.workspaceId, conversationId: conv.id, senderType: 'ai', body: text }) : null
+    const handoff = !reply || (stillOurs && !canSend)
+    if (handoff && stillOurs) {
+      await tx.update(schema.conversations).set({ mode: 'human', updatedAt: new Date() }).where(eq(schema.conversations.id, conv.id))
+    }
+    const [run] = await tx.insert(schema.aiRuns).values({
+      workspaceId: input.workspaceId,
+      agent: 'responder',
+      status: stillOurs ? status : 'handoff',
+      conversationId: input.conv.id,
+      leadId: input.lead?.id ?? null,
+      model,
+      promptVersion: RESPONDER_AUTO_VERSION,
+      inputTokens: totals.input,
+      outputTokens: totals.output,
+      cacheReadTokens: totals.cacheRead,
+      cacheWriteTokens: totals.cacheWrite,
+      costUsd: totals.cost,
+      latencyMs: Date.now() - started,
+      stopReason,
+      confidence,
+      handoff,
+      error,
+      // Auto-sent replies are "used" as-is; nothing waits for the CS.
+      usedAt: msg && reply ? new Date() : null,
+      edited: msg && reply ? false : null,
+      dismissedAt: msg && reply ? null : new Date(),
+      output: { reply, autoSent: !!(msg && reply), messageId: msg?.id ?? null, handoffReason: handoff ? (handoffReason ?? 'Percakapan diambil alih CS') : null, findings, kbUsed, searches }
+    }).returning({ id: schema.aiRuns.id })
+    await tx.insert(schema.activities).values({
+      workspaceId: input.workspaceId, actorType: 'ai', verb: handoff ? 'ai.handoff' : 'ai.replied', objectType: 'conversation', objectId: input.conv.id,
+      meta: { runId: run!.id, status, reason: handoff ? handoffReason : null }
+    })
+    return { runId: run!.id, messageId: msg?.id ?? null, handoff: handoff && stillOurs, assigneeId: conv?.assigneeId ?? null }
+  })
+
+  if (outcome.messageId) {
+    await enqueueOutbound(ctx, input.workspaceId, outcome.messageId)
+    await publish(ctx.redis, { type: 'message.created', workspaceId: input.workspaceId, conversationId: input.conv.id, assigneeId: outcome.assigneeId, messageId: outcome.messageId })
+  }
+  if (outcome.handoff) await publish(ctx.redis, { type: 'conversation.updated', workspaceId: input.workspaceId, conversationId: input.conv.id, assigneeId: outcome.assigneeId })
+  await publish(ctx.redis, { type: 'ai.draft', workspaceId: input.workspaceId, conversationId: input.conv.id, assigneeId: outcome.assigneeId })
+  return { status, runId: outcome.runId }
+}
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
 }

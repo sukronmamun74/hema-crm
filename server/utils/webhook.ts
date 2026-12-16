@@ -13,9 +13,10 @@ export async function readLimitedBody(event: H3Event, max: number): Promise<Buff
   const declared = Number(getHeader(event, 'content-length') ?? 0)
   if (declared > max) throw createError({ statusCode: 413, statusMessage: 'Payload too large' })
   const req = event.node.req
-  // In-process requests ($fetch to our own route) are not streams; read them normally and
-  // still enforce the size. Anything streamable (TCP or Unix socket) is read with the cap.
-  if (typeof (req as unknown as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] !== 'function') {
+  // In-process requests ($fetch to our own route, e.g. the dev simulator) use unenv's mock
+  // request, which cannot be streamed; read those normally, still capped. Real requests
+  // (TCP or Unix socket) are streamed and cut off at the limit.
+  if ('__unenv__' in req) {
     const raw = await readRawBody(event, false)
     if (raw && raw.length > max) throw createError({ statusCode: 413, statusMessage: 'Payload too large' })
     return raw ?? Buffer.alloc(0)

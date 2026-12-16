@@ -19,6 +19,14 @@ const items = computed<NavigationMenuItem[][]>(() => [[
   { label: 'Pengaturan', icon: 'i-lucide-settings', to: '/settings' }
 ]])
 
+// FR-AI-10: managers get a toast when AI spend passes 80% of the monthly budget.
+const toast = useToast()
+useRealtime((e) => {
+  if (e.type === 'ai.budget' && can('ai:manage')) {
+    toast.add({ title: 'Pemakaian AI sudah 80% dari anggaran bulan ini', description: 'Cek halaman AI untuk menaikkan anggaran atau mengurangi mode otomatis.', color: 'warning', icon: 'i-lucide-gauge', duration: 0 })
+  }
+})
+
 async function logout() {
   await $fetch('/api/auth/logout', { method: 'POST' }).catch(() => {})
   await clear()

@@ -3,6 +3,7 @@ import { QUEUE, getQueue } from '../queues'
 import type { AiJob } from '../queues'
 import { scoreLead } from './intake'
 import { draftReply } from './responder'
+import { warnBudgetOnce } from './core'
 
 // A burst of customer messages yields one draft: the job id is per conversation and the job
 // waits a few seconds; while it is waiting, further adds with the same id are ignored.
@@ -37,6 +38,9 @@ export async function enqueueAi(ctx: Pick<ServiceCtx, 'redis'>, job: AiJob) {
 }
 
 export async function runAiJob(ctx: ServiceCtx, job: AiJob) {
-  if (job.kind === 'draft') return draftReply(ctx, { workspaceId: job.workspaceId, conversationId: job.conversationId })
-  return scoreLead(ctx, { workspaceId: job.workspaceId, leadId: job.leadId })
+  const result = job.kind === 'draft'
+    ? await draftReply(ctx, { workspaceId: job.workspaceId, conversationId: job.conversationId })
+    : await scoreLead(ctx, { workspaceId: job.workspaceId, leadId: job.leadId })
+  await warnBudgetOnce(ctx, job.workspaceId).catch(err => ctx.log.warn({ err: (err as Error).message }, 'budget warning failed'))
+  return result
 }

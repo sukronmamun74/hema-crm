@@ -243,7 +243,16 @@ export const messageTemplates = pgTable('message_templates', {
   uniqueIndex('message_templates_ws_name_lang_uq').on(t.workspaceId, t.name, t.language)
 ])
 
-/** Simple follow-up rule (Fase 2: one step). FR-FUP-01 */
+/** A later step of a follow-up sequence (FR-FUP-04): runs `delayMinutes` after the previous step was sent. */
+export interface FollowupStep {
+  delayMinutes: number
+  message: string
+  templateId?: string | null
+  /** Let the Follow-up Agent rewrite the message for this lead (FR-AI-08); the message is the fallback. */
+  aiPersonal?: boolean
+}
+
+/** Follow-up rule: step 1 in the columns below, up to 4 more in extra_steps. FR-FUP-01/04 */
 export const followupRules = pgTable('followup_rules', {
   id: id(),
   workspaceId: ws(),
@@ -254,6 +263,8 @@ export const followupRules = pgTable('followup_rules', {
   message: text('message').notNull(),
   /** Template used when the window is closed; without it the task becomes a reminder. */
   templateId: uuid('template_id').references(() => messageTemplates.id, { onDelete: 'set null' }),
+  aiPersonal: boolean('ai_personal').notNull().default(false),
+  extraSteps: jsonb('extra_steps').$type<FollowupStep[]>().notNull().default([]),
   active: boolean('active').notNull().default(true),
   createdAt: createdAt(),
   updatedAt: updatedAt()
@@ -271,6 +282,8 @@ export const followupTasks = pgTable('followup_tasks', {
   message: text('message'),
   note: text('note'),
   attempt: smallint('attempt').notNull().default(0),
+  /** 0 = the rule's first step, n = extra_steps[n-1]. */
+  step: smallint('step').notNull().default(0),
   cancelReason: text('cancel_reason'),
   messageId: uuid('message_id').references(() => messages.id),
   createdBy: uuid('created_by').references(() => users.id),

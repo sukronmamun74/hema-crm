@@ -10,23 +10,40 @@ const stageItems = computed(() => (pipelines.value ?? []).flatMap(p => p.stages.
 const templateItems = computed(() => [{ label: 'Tanpa template', value: '__none' }, ...(templates.value ?? []).filter(t => t.approved).map(t => ({ label: `${t.name} (${t.language})`, value: t.id }))])
 
 const UNITS = [{ label: 'menit', value: 1 }, { label: 'jam', value: 60 }, { label: 'hari', value: 1440 }]
-const modal = reactive({ open: false, id: '', name: '', stageId: '', amount: 1, unit: 1440, message: '', templateId: '__none', active: true })
+const MAX_STEPS = 5
+interface StepForm { amount: number, unit: number, message: string, templateId: string, aiPersonal: boolean }
+const { data: aiStatus } = await useFetch('/api/ai/status', { key: 'ai-status' })
+const aiOn = computed(() => aiStatus.value?.state === 'ok')
+
+const toStep = (m: { delayMinutes: number, message: string, templateId?: string | null, aiPersonal?: boolean }): StepForm => {
+  const unit = m.delayMinutes % 1440 === 0 ? 1440 : m.delayMinutes % 60 === 0 ? 60 : 1
+  return { amount: m.delayMinutes / unit, unit, message: m.message, templateId: m.templateId ?? '__none', aiPersonal: !!m.aiPersonal }
+}
+const fromStep = (s: StepForm) => ({
+  delayMinutes: Math.round(s.amount * s.unit),
+  message: s.message.trim(),
+  templateId: s.templateId === '__none' ? null : s.templateId,
+  aiPersonal: s.aiPersonal
+})
+const modal = reactive({ open: false, id: '', name: '', stageId: '', active: true, steps: [] as StepForm[] })
 function openNew() {
-  Object.assign(modal, { open: true, id: '', name: '', stageId: stageItems.value[0]?.value ?? '', amount: 1, unit: 1440, message: 'Halo {{nama}}, apakah masih tertarik? Kami siap bantu jadwalkan 🙏', templateId: '__none', active: true })
+  Object.assign(modal, {
+    open: true, id: '', name: '', stageId: stageItems.value[0]?.value ?? '', active: true,
+    steps: [toStep({ delayMinutes: 1440, message: 'Halo {{nama}}, apakah masih tertarik? Kami siap bantu jadwalkan 🙏' })]
+  })
 }
 function openEdit(r: NonNullable<typeof rules.value>[number]) {
-  const unit = r.delayMinutes % 1440 === 0 ? 1440 : r.delayMinutes % 60 === 0 ? 60 : 1
-  Object.assign(modal, { open: true, id: r.id, name: r.name, stageId: r.triggerStageId, amount: r.delayMinutes / unit, unit, message: r.message, templateId: r.templateId ?? '__none', active: r.active })
+  Object.assign(modal, { open: true, id: r.id, name: r.name, stageId: r.triggerStageId, active: r.active, steps: [toStep(r), ...(r.extraSteps ?? []).map(toStep)] })
 }
+function addStep() {
+  if (modal.steps.length < MAX_STEPS) modal.steps.push(toStep({ delayMinutes: 2 * 1440, message: 'Halo {{nama}}, kami masih menyimpan slot untuk Kakak minggu ini. Mau dijadwalkan?' }))
+}
+const stepMin = (i: number) => (i === 0 ? 5 : 60)
+const valid = computed(() => modal.name.trim().length >= 2 && !!modal.stageId
+  && modal.steps.every((s, i) => s.message.trim() && s.amount * s.unit >= stepMin(i)))
 async function save() {
-  const body = {
-    name: modal.name.trim(),
-    triggerStageId: modal.stageId,
-    delayMinutes: Math.round(modal.amount * modal.unit),
-    message: modal.message.trim(),
-    templateId: modal.templateId === '__none' ? null : modal.templateId,
-    active: modal.active
-  }
+  const [first, ...rest] = modal.steps.map(fromStep)
+  const body = { name: modal.name.trim(), triggerStageId: modal.stageId, ...first!, extraSteps: rest, active: modal.active }
   try {
     await $fetch(modal.id ? `/api/followup-rules/${modal.id}` : '/api/followup-rules', { method: modal.id ? 'PATCH' : 'POST', body })
     modal.open = false
@@ -64,7 +81,7 @@ const delayText = (m: number) => (m % 1440 === 0 ? `${m / 1440} hari` : m % 60 =
           Aturan follow-up otomatis
         </h2>
         <p class="text-sm text-muted">
-          Saat lead masuk tahap pemicu, pesan dijadwalkan. Dibatalkan otomatis bila pelanggan membalas, lead ditutup, atau opt-out. Hanya dikirim 08.00–20.00 WIB.
+          Saat lead masuk tahap pemicu, rangkaian pesan (maks. 5 langkah) dijadwalkan. Berhenti otomatis bila pelanggan membalas, lead ditutup, atau opt-out. Hanya dikirim 08.00–20.00 WIB.
         </p>
       </div>
       <UButton
@@ -95,8 +112,15 @@ const delayText = (m: number) => (m % 1440 === 0 ? `${m / 1440} hari` : m % 60 =
             {{ r.name }}
           </p>
           <p class="text-xs text-muted">
-            Masuk <strong class="text-default">{{ r.stageName }}</strong> → tunggu {{ delayText(r.delayMinutes) }}<template v-if="r.templateId">
-              · dengan template
+            Masuk <strong class="text-default">{{ r.stageName }}</strong> → tunggu {{ delayText(r.delayMinutes) }}
+            <template
+              v-for="(st, i) in r.extraSteps"
+              :key="i"
+            >
+              → {{ delayText(st.delayMinutes) }}
+            </template>
+            · {{ 1 + (r.extraSteps?.length ?? 0) }} langkah<template v-if="r.aiPersonal || r.extraSteps?.some(x => x.aiPersonal)">
+              · dipersonalisasi AI
             </template>
           </p>
           <p class="text-sm text-toned truncate mt-1">
@@ -158,40 +182,72 @@ const delayText = (m: number) => (m % 1440 === 0 ? `${m / 1440} hari` : m % 60 =
               class="w-full"
             />
           </UFormField>
-          <UFormField label="Tunggu selama">
-            <div class="flex gap-2">
-              <UInputNumber
-                v-model="modal.amount"
-                :min="1"
-                class="w-32"
-              />
-              <USelect
-                v-model="modal.unit"
-                :items="UNITS"
-                class="w-28"
+          <div
+            v-for="(st, i) in modal.steps"
+            :key="i"
+            class="rounded-md border border-default p-3 space-y-3"
+          >
+            <div class="flex items-center justify-between">
+              <p class="text-sm font-medium text-highlighted">
+                Langkah {{ i + 1 }}
+              </p>
+              <UButton
+                v-if="i > 0"
+                icon="i-lucide-x"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                :aria-label="`Hapus langkah ${i + 1}`"
+                @click="modal.steps.splice(i, 1)"
               />
             </div>
-          </UFormField>
-          <UFormField
-            label="Pesan"
-            hint="{{nama}} = nama pelanggan"
-            required
-          >
-            <UTextarea
-              v-model="modal.message"
-              :rows="3"
-              class="w-full"
+            <UFormField :label="i === 0 ? 'Tunggu setelah masuk tahap' : 'Tunggu setelah langkah sebelumnya'">
+              <div class="flex gap-2">
+                <UInputNumber
+                  v-model="st.amount"
+                  :min="1"
+                  class="w-32"
+                />
+                <USelect
+                  v-model="st.unit"
+                  :items="i === 0 ? UNITS : UNITS.slice(1)"
+                  class="w-28"
+                />
+              </div>
+            </UFormField>
+            <UFormField
+              label="Pesan"
+              hint="{{nama}} = nama pelanggan"
+            >
+              <UTextarea
+                v-model="st.message"
+                :rows="2"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Template WhatsApp (cadangan di luar 24 jam)">
+              <USelect
+                v-model="st.templateId"
+                :items="templateItems"
+                class="w-full"
+              />
+            </UFormField>
+            <USwitch
+              v-model="st.aiPersonal"
+              :disabled="!aiOn && !st.aiPersonal"
+              label="Personalisasi dengan AI"
+              :description="aiOn ? 'AI menulis ulang pesan sesuai percakapan (maks. 300 karakter). Pesan di atas dipakai bila AI gagal.' : 'AI belum aktif.'"
             />
-          </UFormField>
-          <UFormField
-            label="Template WhatsApp (cadangan di luar 24 jam)"
-          >
-            <USelect
-              v-model="modal.templateId"
-              :items="templateItems"
-              class="w-full"
-            />
-          </UFormField>
+          </div>
+          <UButton
+            v-if="modal.steps.length < MAX_STEPS"
+            icon="i-lucide-plus"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            label="Tambah langkah"
+            @click="addStep"
+          />
           <USwitch
             v-model="modal.active"
             label="Aktif"
@@ -210,7 +266,7 @@ const delayText = (m: number) => (m % 1440 === 0 ? `${m / 1440} hari` : m % 60 =
             type="submit"
             form="rule-form"
             label="Simpan"
-            :disabled="modal.name.trim().length < 2 || !modal.stageId || !modal.message.trim() || modal.amount * modal.unit < 5"
+            :disabled="!valid"
           />
         </div>
       </template>

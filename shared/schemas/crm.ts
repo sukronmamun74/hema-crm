@@ -56,16 +56,36 @@ export const contactUpdateSchema = z.object({
   notes: z.string().trim().max(2000).nullable().optional()
 }).strict().refine(v => Object.keys(v).length > 0, 'Tidak ada perubahan')
 
-export const followupRuleSchema = z.object({
+export const followupStepSchema = z.object({
+  delayMinutes: z.number().int().min(60, 'Jeda langkah lanjutan minimal 1 jam').max(60 * 24 * 30),
+  message: z.string().trim().min(1).max(1000),
+  templateId: z.string().uuid().nullable().optional(),
+  aiPersonal: z.boolean().default(false)
+}).strict()
+
+/** FR-FUP-04: at most 5 steps in total (step 1 + 4 extra). */
+export const MAX_FOLLOWUP_STEPS = 5
+
+const followupRuleFields = {
   name: z.string().trim().min(2).max(80),
   triggerStageId: z.string().uuid(),
   delayMinutes: z.number().int().min(5).max(60 * 24 * 30),
   message: z.string().trim().min(1).max(1000),
   templateId: z.string().uuid().nullable().optional(),
-  active: z.boolean().default(true)
+  aiPersonal: z.boolean(),
+  extraSteps: z.array(followupStepSchema).max(MAX_FOLLOWUP_STEPS - 1, 'Maksimal 5 langkah'),
+  active: z.boolean()
+}
+
+export const followupRuleSchema = z.object({
+  ...followupRuleFields,
+  aiPersonal: followupRuleFields.aiPersonal.default(false),
+  extraSteps: followupRuleFields.extraSteps.default([]),
+  active: followupRuleFields.active.default(true)
 }).strict()
 
-export const followupRuleUpdateSchema = followupRuleSchema.partial().strict()
+// No defaults here: a PATCH must not reset fields it does not mention.
+export const followupRuleUpdateSchema = z.object(followupRuleFields).partial().strict()
   .refine(v => Object.keys(v).length > 0, 'Tidak ada perubahan')
 
 export const followupListSchema = z.object({

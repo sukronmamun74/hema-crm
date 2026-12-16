@@ -118,8 +118,15 @@ async function remove(id: string) {
             </div>
             <UProgress
               :model-value="Math.min(100, spent.budgetUsd ? (spent.spentUsd / spent.budgetUsd) * 100 : 0)"
+              :color="spent.budgetUsd && spent.spentUsd >= spent.budgetUsd * 0.8 ? 'warning' : 'primary'"
               size="sm"
             />
+            <p
+              v-if="state.label !== 'Anggaran habis' && spent.budgetUsd && spent.spentUsd >= spent.budgetUsd * 0.8"
+              class="text-xs text-warning"
+            >
+              Sudah lewat 80% anggaran. AI berhenti otomatis bila anggaran habis; percakapan mode AI dialihkan ke CS.
+            </p>
           </div>
           <ul class="mt-4 space-y-1.5 text-xs text-muted">
             <li class="flex gap-1.5">

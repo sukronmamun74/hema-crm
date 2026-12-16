@@ -1,6 +1,6 @@
 import { followupRuleSchema } from '#shared/schemas/crm'
 
-// FR-FUP-01 (one step per rule in this phase).
+// FR-FUP-01/04: a rule is a sequence of up to 5 steps.
 export default defineEventHandler(async (event) => {
   const { user } = requirePermission(event, 'followup_rules:manage')
   const body = await readValidatedBody(event, followupRuleSchema.parse)

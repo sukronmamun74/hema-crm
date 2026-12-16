@@ -7,6 +7,7 @@ import { QUEUE, getQueue } from './queues'
 import type { FollowupJob } from './queues'
 import { createOutboundMessage, enqueueOutbound } from './outbound'
 import { canSendFreeText, fillVariables, supportsTemplates } from './window'
+import { personalizeFollowup } from './ai/followup-agent'
 
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000
 export const SEND_START_HOUR = 8
@@ -24,6 +25,16 @@ export function intoSendWindow(at: Date): Date {
 }
 
 export interface ScheduledTask { id: string, dueAt: Date }
+
+type Rule = typeof schema.followupRules.$inferSelect
+export interface StepConfig { delayMinutes: number, message: string, templateId: string | null, aiPersonal: boolean }
+
+/** Step n of a rule: 0 is the rule's own columns, n ≥ 1 is extra_steps[n-1] (FR-FUP-04). */
+export function stepOf(rule: Pick<Rule, 'delayMinutes' | 'message' | 'templateId' | 'aiPersonal' | 'extraSteps'>, n: number): StepConfig | null {
+  if (n === 0) return { delayMinutes: rule.delayMinutes, message: rule.message, templateId: rule.templateId, aiPersonal: rule.aiPersonal }
+  const s = rule.extraSteps[n - 1]
+  return s ? { delayMinutes: s.delayMinutes, message: s.message, templateId: s.templateId ?? null, aiPersonal: !!s.aiPersonal } : null
+}
 
 /** Create tasks for the active rules of a stage a lead just entered (FR-FUP-02). Call enqueueFollowups after commit. */
 export async function scheduleForStage(tx: AppTx, lead: { id: string, workspaceId: string, contactId: string, stageId: string, ownerId: string | null }): Promise<ScheduledTask[]> {
@@ -73,6 +84,19 @@ export async function cancelContactFollowups(ctx: Pick<ServiceCtx, 'redis'>, tx:
 
 /** Execute a due task (FR-FUP-03). Re-reads all state; the job only carries IDs (SEC-FUP-1). */
 export async function runFollowupTask(ctx: ServiceCtx, job: FollowupJob) {
+  // Follow-up Agent first, outside the transaction (a model call can take seconds). The main
+  // transaction below re-checks everything, so a stale precheck only costs one AI call.
+  const pre = await inWorkspace(ctx.db, job.workspaceId, async (tx) => {
+    const [task] = await tx.select().from(schema.followupTasks).where(eq(schema.followupTasks.id, job.taskId)).limit(1)
+    if (!task || task.status !== 'scheduled' || task.kind !== 'auto' || !task.ruleId) return null
+    const now = new Date()
+    if (intoSendWindow(now).getTime() !== now.getTime()) return null // outside 08–20 WIB: it will be rescheduled
+    const [rule] = await tx.select().from(schema.followupRules).where(eq(schema.followupRules.id, task.ruleId)).limit(1)
+    const step = rule ? stepOf(rule, task.step) : null
+    return step?.aiPersonal ? { contactId: task.contactId, leadId: task.leadId, guidance: task.message ?? step.message } : null
+  })
+  const aiText = pre ? await personalizeFollowup(ctx, { workspaceId: job.workspaceId, ...pre }).catch(() => null) : null
+
   const result = await inWorkspace(ctx.db, job.workspaceId, async (tx) => {
     const [task] = await tx.select().from(schema.followupTasks).where(eq(schema.followupTasks.id, job.taskId)).limit(1)
     if (!task || task.status !== 'scheduled') return null
@@ -89,8 +113,9 @@ export async function runFollowupTask(ctx: ServiceCtx, job: FollowupJob) {
       const [lead] = await tx.select({ status: schema.leads.status }).from(schema.leads).where(eq(schema.leads.id, task.leadId)).limit(1)
       if (!lead || lead.status !== 'open') return cancel('lead_closed')
     }
+    // Any channel the contact talked to us on; the most recent conversation is used to send.
     const convs = await tx.select().from(schema.conversations)
-      .where(and(eq(schema.conversations.contactId, contact.id), eq(schema.conversations.channel, 'whatsapp')))
+      .where(eq(schema.conversations.contactId, contact.id))
       .orderBy(desc(schema.conversations.lastMessageAt)).limit(5)
     if (convs.length) {
       const [reply] = await tx.select({ id: schema.messages.id }).from(schema.messages).where(and(
@@ -112,10 +137,12 @@ export async function runFollowupTask(ctx: ServiceCtx, job: FollowupJob) {
       return { kind: 'failed' as const }
     }
 
+    const [rule] = task.ruleId ? await tx.select().from(schema.followupRules).where(eq(schema.followupRules.id, task.ruleId)).limit(1) : []
+    const step = rule ? stepOf(rule, task.step) : null
     let template: typeof schema.messageTemplates.$inferSelect | undefined
-    if (!canSendFreeText(conv.channel, conv.lastInboundAt)) {
-      const [rule] = task.ruleId && supportsTemplates(conv.channel) ? await tx.select().from(schema.followupRules).where(eq(schema.followupRules.id, task.ruleId)).limit(1) : []
-      if (rule?.templateId) [template] = await tx.select().from(schema.messageTemplates).where(eq(schema.messageTemplates.id, rule.templateId)).limit(1)
+    const windowOpen = canSendFreeText(conv.channel, conv.lastInboundAt)
+    if (!windowOpen) {
+      if (step?.templateId && supportsTemplates(conv.channel)) [template] = await tx.select().from(schema.messageTemplates).where(eq(schema.messageTemplates.id, step.templateId)).limit(1)
       if (!template?.approved) {
         // No approved template: turn into a reminder for the CS instead of failing silently.
         await tx.update(schema.followupTasks).set({ kind: 'reminder', note: 'Jendela 24 jam tertutup dan tidak ada template; hubungi manual.' }).where(eq(schema.followupTasks.id, task.id))
@@ -123,7 +150,9 @@ export async function runFollowupTask(ctx: ServiceCtx, job: FollowupJob) {
       }
     }
     const params = template ? Array.from({ length: template.variableCount }, (_, i) => (i === 0 ? (contact.name || 'Kak') : '')) : []
-    const body = template ? template.body.replace(/\{\{(\d)\}\}/g, (_, n: string) => params[Number(n) - 1] ?? '') : fillVariables(task.message ?? '', { nama: contact.name })
+    const body = template
+      ? template.body.replace(/\{\{(\d)\}\}/g, (_, n: string) => params[Number(n) - 1] ?? '')
+      : (aiText ?? fillVariables(task.message ?? '', { nama: contact.name }))
     const msg = await createOutboundMessage(tx, {
       workspaceId: job.workspaceId,
       conversationId: conv.id,
@@ -132,11 +161,30 @@ export async function runFollowupTask(ctx: ServiceCtx, job: FollowupJob) {
       template: template ? { name: template.name, language: template.language, params } : undefined
     })
     await tx.update(schema.followupTasks).set({ status: 'sent', sentAt: now, messageId: msg.id, attempt: task.attempt + 1 }).where(eq(schema.followupTasks.id, task.id))
-    return { kind: 'sent' as const, messageId: msg.id, conversationId: conv.id, assigneeId: conv.assigneeId }
+    if (aiText && !template) {
+      await tx.insert(schema.activities).values({ workspaceId: job.workspaceId, actorType: 'ai', verb: 'followup.personalized', objectType: 'followup_task', objectId: task.id, meta: { step: task.step } })
+    }
+    // Next step of the sequence; a reply before it runs cancels it (see the 'replied' check).
+    const nextStep = rule?.active ? stepOf(rule, task.step + 1) : null
+    const next = nextStep
+      ? await tx.insert(schema.followupTasks).values({
+          workspaceId: job.workspaceId,
+          leadId: task.leadId,
+          contactId: task.contactId,
+          ruleId: task.ruleId,
+          kind: 'auto',
+          step: task.step + 1,
+          dueAt: intoSendWindow(new Date(now.getTime() + nextStep.delayMinutes * 60_000)),
+          message: nextStep.message,
+          assigneeId: task.assigneeId
+        }).returning({ id: schema.followupTasks.id, dueAt: schema.followupTasks.dueAt })
+      : []
+    return { kind: 'sent' as const, messageId: msg.id, conversationId: conv.id, assigneeId: conv.assigneeId, next }
   })
 
   if (result?.kind === 'sent') {
     await enqueueOutbound(ctx, job.workspaceId, result.messageId)
+    if (result.next.length) await enqueueFollowups(ctx, job.workspaceId, result.next)
     await publish(ctx.redis, { type: 'message.created', workspaceId: job.workspaceId, conversationId: result.conversationId, assigneeId: result.assigneeId, messageId: result.messageId })
   }
   if (result?.kind === 'rescheduled') await enqueueFollowups(ctx, job.workspaceId, [{ id: job.taskId, dueAt: result.dueAt }])

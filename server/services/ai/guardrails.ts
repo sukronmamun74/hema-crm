@@ -1,7 +1,7 @@
 // Output guardrails for AI drafts (FR-AI-06) and complaint detection (FR-AI-05).
 // Pure functions so they are unit tested without a model.
 
-export type GuardFinding = 'price_not_in_kb' | 'promise' | 'link_not_allowed' | 'prompt_leak' | 'empty'
+export type GuardFinding = 'price_not_in_kb' | 'promise' | 'link_not_allowed' | 'prompt_leak' | 'empty' | 'too_long'
 
 const PRICE_RE = /(?:rp\.?\s*)(\d{1,3}(?:[.,]\d{3})+|\d+)(?:[.,]\d+)?\s*(rb|ribu|k|jt|juta)?\b|\b(\d+(?:[.,]\d+)?)\s*(rb|ribu|k|jt|juta)\b/gi
 const PROMISE_WORDS = ['diskon', 'potongan harga', 'gratis', 'garansi', 'jaminan', 'refund', 'uang kembali', 'cashback', 'promo', 'free']
@@ -54,5 +54,6 @@ export const GUARD_LABEL: Record<GuardFinding, string> = {
   promise: 'menjanjikan diskon/garansi/gratis',
   link_not_allowed: 'berisi link di luar domain yang diizinkan',
   prompt_leak: 'berisi instruksi internal',
-  empty: 'draf kosong'
+  empty: 'draf kosong',
+  too_long: 'terlalu panjang'
 }

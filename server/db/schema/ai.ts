@@ -22,7 +22,7 @@ export const kbArticles = pgTable('kb_articles', {
   updatedAt: updatedAt()
 }, t => [index('kb_articles_ws_idx').on(t.workspaceId, t.active)])
 
-export const aiAgentEnum = pgEnum('ai_agent', ['responder', 'intake'])
+export const aiAgentEnum = pgEnum('ai_agent', ['responder', 'intake', 'followup'])
 export const aiRunStatusEnum = pgEnum('ai_run_status', ['ok', 'handoff', 'blocked', 'refused', 'error', 'budget', 'disabled'])
 
 /** One model call (or a skipped one) with its cost (FR-AI-09). Never stores the prompt. */

@@ -1,7 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { and, eq, gte, sql } from 'drizzle-orm'
 import * as schema from '../../db/schema'
-import type { AiConfig, AppTx } from '../context'
+import type { AiConfig, AppTx, ServiceCtx } from '../context'
+import { inWorkspace } from '../context'
+import { publish } from '../events'
 import type { TokenUsage } from './pricing'
 
 let client: Anthropic | undefined
@@ -67,4 +69,26 @@ export async function lastAiRun(tx: AppTx, conversationId: string) {
     .where(and(eq(schema.aiRuns.conversationId, conversationId), eq(schema.aiRuns.agent, 'responder')))
     .orderBy(sql`${schema.aiRuns.createdAt} desc`).limit(1)
   return row
+}
+
+export const BUDGET_WARN_RATIO = 0.8
+
+/**
+ * FR-AI-10: tell managers once per month when spend passes 80% of the budget. A Valkey key
+ * makes it one warning per workspace per month even with many workers.
+ */
+export async function warnBudgetOnce(ctx: Pick<ServiceCtx, 'db' | 'redis' | 'config'>, workspaceId: string) {
+  const budget = ctx.config.ai.monthlyBudgetUsd
+  if (!(budget > 0)) return false
+  const spent = await inWorkspace(ctx.db, workspaceId, tx => monthSpendUsd(tx))
+  if (spent < budget * BUDGET_WARN_RATIO) return false
+  const month = monthStartWib().toISOString().slice(0, 7)
+  const first = await ctx.redis.set(`ai:budget-warn:${workspaceId}:${month}`, '1', 'EX', 40 * 86_400, 'NX')
+  if (!first) return false
+  await inWorkspace(ctx.db, workspaceId, tx => tx.insert(schema.activities).values({
+    workspaceId, actorType: 'system', verb: 'ai.budget_warning', objectType: 'workspace', objectId: workspaceId,
+    meta: { spentUsd: Math.round(spent * 100) / 100, budgetUsd: budget, ratio: Math.round((spent / budget) * 100) / 100 }
+  }))
+  await publish(ctx.redis, { type: 'ai.budget', workspaceId })
+  return true
 }
