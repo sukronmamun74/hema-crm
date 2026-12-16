@@ -12,6 +12,8 @@ import { searchKb } from './kb'
 import { costUsd } from './pricing'
 import { RESPONDER_VERSION, responderSystem } from './prompts'
 
+const MAX_MSG_CHARS = 1000
+
 const DraftSchema = z.object({
   reply: z.string(),
   confidence: z.number(),
@@ -60,7 +62,9 @@ export async function draftReply(ctx: ServiceCtx, input: { workspaceId: string, 
     ? kb.map(a => `<article id="${a.id}" title="${escapeData(a.title)}">\n${escapeData(a.body)}\n</article>`).join('\n')
     : '(tidak ada artikel yang relevan)'
   const convBlock = history.map((m) => {
-    const text = escapeData(m.body ?? (m.mediaMime ? `[lampiran ${m.mediaMime}]` : ''))
+    // Long messages are trimmed: they rarely help a reply and would inflate cost (SEC-AI-5).
+    const raw = m.body ?? (m.mediaMime ? `[lampiran ${m.mediaMime}]` : '')
+    const text = escapeData(raw.length > MAX_MSG_CHARS ? `${raw.slice(0, MAX_MSG_CHARS)}…` : raw)
     return m.direction === 'in' ? `<customer_message>${text}</customer_message>` : `<cs_message>${text}</cs_message>`
   }).join('\n')
   const contactBlock = `nama: ${escapeData(contact.name ?? '-')}${lead?.title ? `\nminat: ${escapeData(lead.title)}` : ''}${lead?.product ? `\nproduk: ${escapeData(lead.product)}` : ''}`

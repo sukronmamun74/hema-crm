@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import type { DomainEvent } from '../services/events'
 
 const RECHECK_MS = 30_000
@@ -15,7 +15,14 @@ export default defineEventHandler(async (event) => {
 
   const visible = async (e: DomainEvent) => {
     if (e.workspaceId !== current.workspaceId) return false
-    if (!e.conversationId || can(current.role, 'inbox:view_all')) return true
+    // Lead/follow-up events: only for leads this user may see (no IDs of others' leads).
+    if (!e.conversationId) {
+      if (!e.leadId || can(current.role, 'leads:view_all')) return true
+      const [lead] = await withWorkspace(current.workspaceId, tx => tx.select({ id: schema.leads.id }).from(schema.leads)
+        .where(and(eq(schema.leads.id, e.leadId!), leadScope(current))).limit(1))
+      return !!lead
+    }
+    if (can(current.role, 'inbox:view_all')) return true
     const [conv] = await withWorkspace(current.workspaceId, tx => tx.select({ assigneeId: schema.conversations.assigneeId })
       .from(schema.conversations).where(eq(schema.conversations.id, e.conversationId!)).limit(1))
     // A conversation that was just moved away from this user still gets one update so the UI can drop it.

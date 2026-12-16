@@ -49,6 +49,9 @@ export default defineEventHandler(async (event) => {
     return { lead, scheduled: [], cancelled: [] }
   })
 
+  if (body.ownerId !== undefined) {
+    await audit(event, { action: 'lead.assigned', targetType: 'lead', targetId: id, meta: { ownerId: body.ownerId } })
+  }
   await dropFollowupJobs(result.cancelled)
   const services = useServices()
   await enqueueFollowups(services, user.workspaceId, result.scheduled)

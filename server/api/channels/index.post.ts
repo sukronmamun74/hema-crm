@@ -1,10 +1,19 @@
 import { channelCreateSchema } from '#shared/schemas/inbox'
+import { GraphError, testConnection } from '../../services/whatsapp/graph'
 
 // FR-CHAN-01: connect a WhatsApp Cloud API number.
 export default defineEventHandler(async (event) => {
   const { user } = requireChannelAdmin(event)
   await enforceRateLimit(event, `channel-create:${user.id}`, 10, 60 * 60)
   const body = await readValidatedBody(event, channelCreateSchema.parse)
+  // Proof of ownership before the webhook routes this number's messages here: the token
+  // must actually open this phone_number_id at Meta (litar M-2).
+  try {
+    await testConnection(body.accessToken, useRuntimeConfig().meta.graphVersion, body.phoneNumberId)
+  } catch (err) {
+    useLogger().warn({ code: err instanceof GraphError ? `${err.status}:${err.code}` : 'error' }, 'channel create: verification failed')
+    throw createError({ statusCode: 422, statusMessage: 'Token tidak bisa membuka nomor ini di Meta. Periksa Phone number ID dan token.' })
+  }
   const [row] = await useDb().insert(schema.channels).values({
     workspaceId: user.workspaceId,
     type: 'whatsapp',

@@ -1,3 +1,4 @@
+import { and, eq, isNotNull, ne } from 'drizzle-orm'
 import { followupCreateSchema } from '#shared/schemas/crm'
 import { enqueueFollowups, intoSendWindow } from '../../services/followup'
 import { publish } from '../../services/events'
@@ -13,6 +14,17 @@ export default defineEventHandler(async (event) => {
   const task = await withWorkspace(user.workspaceId, async (tx) => {
     const lead = await loadLead(tx, user, body.leadId)
     if (lead.status !== 'open') throw createError({ statusCode: 422, statusMessage: 'Lead sudah ditutup' })
+    // An automatic message goes out in the customer's chat: an agent may not schedule one into a
+    // conversation another agent handles (SEC-AZ-2), unless they own the lead.
+    if (body.kind === 'auto' && !can(user.role, 'inbox:view_all') && lead.ownerId !== user.id) {
+      const [taken] = await tx.select({ id: schema.conversations.id }).from(schema.conversations).where(and(
+        eq(schema.conversations.contactId, lead.contactId),
+        eq(schema.conversations.status, 'open'),
+        isNotNull(schema.conversations.assigneeId),
+        ne(schema.conversations.assigneeId, user.id)
+      )).limit(1)
+      if (taken) throw createError({ statusCode: 403, statusMessage: 'Percakapan pelanggan ini ditangani CS lain' })
+    }
     const [t] = await tx.insert(schema.followupTasks).values({
       workspaceId: user.workspaceId,
       leadId: lead.id,

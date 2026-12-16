@@ -23,7 +23,9 @@ export async function verifyTurnstile(event: H3Event, token: string | undefined)
     const data = await res.json() as { 'success'?: boolean, 'action'?: string, 'hostname'?: string, 'error-codes'?: string[] }
     if (!data.success || data.action !== TURNSTILE_ACTION) return false
     const allowed = allowedFormHosts(event)
-    return allowed.length === 0 || (!!data.hostname && allowed.includes(data.hostname))
+    // Production must name its website(s); dev without origins accepts any hostname.
+    if (allowed.length === 0) return !!import.meta.dev
+    return !!data.hostname && allowed.includes(data.hostname)
   } catch (err) {
     useLogger().warn({ err: (err as Error).message }, 'turnstile siteverify failed')
     return false

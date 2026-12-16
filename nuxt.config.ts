@@ -46,7 +46,7 @@ export default defineNuxtConfig({
     r2: { accountId: '', accessKeyId: '', secretAccessKey: '', bucket: '' },
     turnstile: { secretKey: '' },
     // Public lead form (FR-LEAD-01 web form): allowed embedding origins, comma separated
-    // (NUXT_PUBLIC_FORM_ORIGINS), and which workspace receives leads when there are several.
+    // (NUXT_LEAD_FORM_ORIGINS), and which workspace receives leads when there are several.
     leadForm: { origins: '', workspaceId: '' },
     public: {
       appName: 'HEMA CRM',
