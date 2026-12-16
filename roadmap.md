@@ -1,0 +1,169 @@
+# HEMA CRM — Roadmap Menuju Production
+
+> Versi 1.0 · 16 Des 2026 · Estimasi untuk 1 orkestrator + agent sukron & litar, dengan pemilik bisnis sebagai reviewer. Setiap fase punya **Definition of Done (DoD)** dan **gerbang keamanan litar**.
+
+## Ringkasan Fase
+
+| Fase | Nama | Durasi | Hasil |
+|---|---|---|---|
+| 0 | Fondasi & Infrastruktur | 1 minggu | Repo, CI, VPS, Cloudflare, DB siap |
+| 1 | Auth, Kerangka UI, Data Inti | 1–2 minggu | Login 2FA, layout dashboard, skema DB |
+| 2 | MVP: Inbox WA + Lead + Follow-up dasar + AI Assist | 3 minggu | Bisa dipakai CS pilot |
+| 3 | Omnichannel, AI penuh, Laporan | 3 minggu | Fitur v1.0 lengkap |
+| 4 | Hardening & Go-Live Production | 1–2 minggu | Produksi stabil, aman, terpantau |
+| 5 | Optimasi & Pengembangan | Berkelanjutan | Analyst, booking, RAG, dll |
+
+Total menuju production: **± 9–12 minggu**.
+
+---
+
+## Fase 0 — Fondasi & Infrastruktur (Minggu 1)
+
+| # | Tugas | Agent |
+|---|---|---|
+| 0.1 | Beli domain; tambahkan ke Cloudflare (DNS proxied) | Owner |
+| 0.2 | Sewa **Contabo Cloud VPS 10 (Singapura)**, Ubuntu 24.04 | Owner |
+| 0.3 | Hardening OS (security.md §9.1), Docker, WireGuard siap | litar |
+| 0.4 | Cloudflare Tunnel + SSL Full Strict + aturan WAF dasar + Turnstile site key | litar |
+| 0.5 | `pnpm create nuxt@latest` (Nuxt 4) + `@nuxt/ui` 4 + struktur `techstack.md` §4 | sukron |
+| 0.6 | ESLint, typecheck, Vitest, Playwright, Husky + gitleaks | sukron |
+| 0.7 | Docker Compose (app, worker, postgres, valkey, cloudflared) dev & prod | sukron + litar review |
+| 0.8 | GitHub Actions: lint → typecheck → test → build image → Trivy → push GHCR | sukron |
+| 0.9 | PostgreSQL 17 + role terpisah + pgBackRest ke R2 + uji restore pertama | litar |
+| 0.10 | Akun Meta Business: verifikasi bisnis, buat App, nomor WA Cloud API (test number dulu) | Owner |
+| 0.11 | Akun Anthropic Console + API key + batas pengeluaran | Owner |
+
+**DoD:** `staging.crm.<domain>` menampilkan halaman Nuxt UI lewat Tunnel; CI hijau; backup & restore DB terbukti; tidak ada port publik selain SSH (terbatas).
+**Gerbang litar:** audit hardening server PASS.
+
+---
+
+## Fase 1 — Auth, Kerangka UI, Data Inti (Minggu 2–3)
+
+| # | Tugas | Req |
+|---|---|---|
+| 1.1 | Design system: `app.config.ts`, `main.css` token, font, dark mode | design.md |
+| 1.2 | Layout dashboard (UDashboardGroup/Sidebar/Panel/Navbar) + navigasi + Ctrl+K | wireframe §0 |
+| 1.3 | Skema Drizzle: workspaces, users, sessions, contacts, conversations, messages, pipelines, stages, leads, activities, audit_logs, webhook_events | blueprint §5 |
+| 1.4 | RLS policy + seed pipeline default | SEC-AZ-3 |
+| 1.5 | Login, logout, 2FA, undangan, reset password, manajemen tim | FR-AUTH-01..06 |
+| 1.6 | RBAC util + middleware + composable `usePermissions` | FR-AUTH-06 |
+| 1.7 | Logger pino, request-id, security headers, rate limit, Sentry | NFR-04, SEC-HD |
+| 1.8 | Audit log util | SEC-AZ-5 |
+
+**DoD:** owner bisa login dengan 2FA, mengundang CS, CS hanya melihat menu sesuai role; test otorisasi negatif lulus.
+**Gerbang litar:** review modul AUTH (wajib PASS).
+
+---
+
+## Fase 2 — MVP (Minggu 4–6)
+
+### Sprint 2A — WhatsApp & Inbox
+| # | Tugas | Req |
+|---|---|---|
+| 2.1 | Koneksi kanal WhatsApp (simpan token terenkripsi, tes koneksi) | FR-CHAN-01 |
+| 2.2 | Webhook WA GET/POST + signature + idempotensi + antrian `inbound` | FR-CHAN-02..05 |
+| 2.3 | Worker inbound: upsert kontak, percakapan, pesan, auto-lead | FR-LEAD-01 |
+| 2.4 | Antrian `outbound` + status pesan + retry | FR-INBOX-04 |
+| 2.5 | Media → R2 + signed URL | FR-CHAN-09 |
+| 2.6 | UI Inbox 3 panel, SSE realtime, assign, catatan internal, quick reply, jendela 24 jam + template | FR-INBOX-01..12 |
+
+### Sprint 2B — Lead, Kontak, Follow-up
+| # | Tugas | Req |
+|---|---|---|
+| 2.7 | Kanban & tabel lead, detail lead, lost reason | FR-LEAD-02..06 |
+| 2.8 | Profil kontak 360°, normalisasi nomor, opt-out | FR-CONT-01,02,05 |
+| 2.9 | Follow-up manual + aturan sederhana (1 langkah) + BullMQ delayed + stop condition | FR-FUP-01..06 |
+| 2.10 | Web form publik + Turnstile + UTM | FR-CHAN-07 |
+
+### Sprint 2C — AI Assist & Dashboard dasar
+| # | Tugas | Req |
+|---|---|---|
+| 2.11 | `server/services/ai/` client Anthropic, logging `ai_runs`, anggaran | FR-AI-01,09,10 |
+| 2.12 | Knowledge Base CRUD + full-text search | FR-AI-11 |
+| 2.13 | Responder Agent mode **Assist** (draf) + guardrail + handoff | FR-AI-03..06, FR-INBOX-09 |
+| 2.14 | Intake Agent (skor lead) | FR-AI-02 |
+| 2.15 | Dashboard KPI dasar (lead baru, FRT, funnel, sumber) | FR-RPT-01,02,06 |
+
+**DoD:** CS pilot menerima & membalas chat WA nyata, lead tercatat dengan sumber, follow-up terkirim otomatis, AI membuat draf yang bisa disetujui; uji beban 50 pesan/menit lulus.
+**Gerbang litar:** review CHAN, INBOX, AI (uji prompt injection dasar ≥ 15 skenario) — PASS.
+**Milestone:** 🚀 **Pilot internal 1 minggu** (nomor WA produksi, 1–2 CS, mode Assist).
+
+---
+
+## Fase 3 — v1.0: Omnichannel, AI Penuh, Laporan (Minggu 7–9)
+
+| # | Tugas | Req |
+|---|---|---|
+| 3.1 | Instagram DM & Messenger | FR-CHAN-03 |
+| 3.2 | Meta Lead Ads (leadgen) + atribusi kampanye/ad; referral Click-to-WhatsApp | FR-CHAN-06, FR-RPT-10 |
+| 3.3 | Chat widget website | FR-CHAN-08 |
+| 3.4 | Responder mode **AI penuh** + tools (`search_kb`, `handoff_to_human`) + prompt caching | FR-AI-04,13 |
+| 3.5 | Follow-up multi-langkah + Follow-up Agent personal | FR-FUP-01..07, FR-AI-07 |
+| 3.6 | Laporan lengkap: funnel, kampanye, tim CS, AI, follow-up; materialized view | FR-RPT-03..12,15 |
+| 3.7 | Ekspor CSV/XLSX via antrian | FR-RPT-13 |
+| 3.8 | Merge duplikat kontak, hapus/anonimisasi data | FR-CONT-03,06 |
+| 3.9 | Pengaturan: jam kerja, SLA, template WA sync, tag, audit log viewer | FR-SET-01..07 |
+| 3.10 | Pisah VPS: **App** dan **Database** (Contabo, private network/WireGuard) | blueprint §6.1 |
+
+**DoD:** semua story v1.0 di prd.md lulus AC; data laporan cocok dengan perhitungan manual sampel 50 lead.
+**Gerbang litar:** review semua modul baru PASS.
+
+---
+
+## Fase 4 — Hardening & Go-Live Production (Minggu 10–11)
+
+| # | Tugas | Agent |
+|---|---|---|
+| 4.1 | Pentest internal ASVS L2 + ≥ 30 skenario prompt injection + ZAP baseline | litar |
+| 4.2 | Perbaiki semua temuan Critical/High | sukron |
+| 4.3 | Uji beban: 300 pesan/menit burst, 20 CS concurrent (k6) | sukron |
+| 4.4 | Monitoring: Uptime Kuma, Beszel/Netdata, Sentry alert, alert backup & anggaran AI | litar |
+| 4.5 | Uji restore penuh (RTO ≤ 1 jam) & drill insiden | litar |
+| 4.6 | Kebijakan privasi & syarat layanan dipublikasi; consent di form | Owner + litar |
+| 4.7 | Template WA follow-up diajukan & disetujui Meta | Owner |
+| 4.8 | Dokumentasi pengguna singkat (CS & owner) + pelatihan 1 jam | sukron |
+| 4.9 | Migrasi kontak lama (jika ada) | sukron |
+| 4.10 | Cutover: arahkan iklan CTWA & form ke sistem baru; freeze 48 jam pemantauan ketat | Semua |
+
+**Checklist Go-Live**
+- [ ] Status litar PASS seluruh modul, nol temuan Critical/High terbuka
+- [ ] Backup otomatis berjalan 7 hari berturut-turut + restore teruji
+- [ ] Alert diuji (sengaja dipicu) dan sampai ke owner
+- [ ] 2FA aktif untuk semua owner/admin
+- [ ] Anggaran AI & rate limit aktif
+- [ ] Runbook insiden & kontak darurat tersedia
+- [ ] Rollback plan: image versi sebelumnya ter-tag, migrasi DB reversible/forward-fix
+
+**Milestone:** 🎉 **Production Go-Live**
+
+---
+
+## Fase 5 — Optimasi & Pengembangan (setelah Go-Live)
+
+| Prioritas | Fitur |
+|---|---|
+| Tinggi | Analyst Agent ringkasan harian + kirim ke WA owner (FR-AI-08, FR-RPT-14) |
+| Tinggi | Evaluasi kualitas AI: set uji percakapan nyata (anonim), ukur % draf diterima, iterasi prompt |
+| Sedang | Booking jadwal dari chat (`check_slot`, `create_booking`) |
+| Sedang | Notifikasi web push lead panas & SLA |
+| Sedang | Import CSV kontak, webhook keluar (FR-SET-08) |
+| Sedang | RAG embedding (pgvector) untuk KB besar |
+| Rendah | PWA installable untuk CS mobile |
+| Rendah | Integrasi pembayaran/invoice, broadcast tersegmentasi (patuh kebijakan Meta) |
+
+---
+
+## Ritme Kerja
+
+- **Harian:** orkestrator memilih tiket → litar threat-model → sukron implementasi → litar review → merge.
+- **Mingguan:** demo ke owner di staging, update centang roadmap ini, review metrik (setelah pilot).
+- **Bulanan (setelah go-live):** uji restore, review akses, review biaya (VPS, Meta, AI), update dependensi.
+
+## Strategi Deploy
+
+```
+feature branch → PR (CI + review litar) → main → auto deploy STAGING
+                                            └─ tag vX.Y.Z → deploy PRODUCTION (manual approve)
+Deploy: pull image → jalankan migrasi (role hema_owner) → restart app & worker (zero-downtime: start baru, health check, stop lama)
+```
