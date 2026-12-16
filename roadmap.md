@@ -88,7 +88,9 @@ Total menuju production: **± 9–12 minggu**.
 **DoD:** CS pilot menerima & membalas chat WA nyata, lead tercatat dengan sumber, follow-up terkirim otomatis, AI membuat draf yang bisa disetujui; uji beban 50 pesan/menit lulus.
 **Gerbang litar:** review CHAN, INBOX, AI (uji prompt injection dasar ≥ 15 skenario) — PASS.
 
-**Status Fase 2 (lokal):** semua tugas selesai dan berjalan di laptop. 78 unit test + 5 e2e inbox lulus; uji beban 100 pesan sekaligus: diterima 0,56 dtk, selesai diproses ±1 dtk, tanpa lead ganda. Belum: uji dengan nomor WA & API key Claude asli (menunggu kredensial) dan pilot.
+**Hasil gerbang litar Fase 2:** awalnya BLOCK (1 High: satu nomor bisa menghabiskan anggaran AI). Sudah diperbaiki bersama 2 Medium & 5 Low → **PASS**. Dibawa ke Fase 4: anggaran AI bisa sedikit terlampaui saat beberapa worker AI jalan bersamaan (perlu reservasi per run), dan compose produksi wajib men-set `NODE_ENV=production` untuk worker.
+
+**Status Fase 2 (lokal):** semua tugas selesai dan berjalan di laptop. 79 unit test + 16 e2e (termasuk 5 e2e inbox baru) lulus; uji beban 100 pesan sekaligus: diterima 0,56 dtk, selesai diproses ±1 dtk, tanpa lead ganda. Belum: uji dengan nomor WA & API key Claude asli (menunggu kredensial) dan pilot.
 **Milestone:** 🚀 **Pilot internal 1 minggu** (nomor WA produksi, 1–2 CS, mode Assist).
 
 ---

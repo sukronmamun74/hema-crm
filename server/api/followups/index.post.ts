@@ -19,7 +19,6 @@ export default defineEventHandler(async (event) => {
     if (body.kind === 'auto' && !can(user.role, 'inbox:view_all') && lead.ownerId !== user.id) {
       const [taken] = await tx.select({ id: schema.conversations.id }).from(schema.conversations).where(and(
         eq(schema.conversations.contactId, lead.contactId),
-        eq(schema.conversations.status, 'open'),
         isNotNull(schema.conversations.assigneeId),
         ne(schema.conversations.assigneeId, user.id)
       )).limit(1)

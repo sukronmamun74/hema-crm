@@ -164,7 +164,16 @@ export async function processInboundEvent(ctx: ServiceCtx, eventId: string) {
     await ctx.db.update(schema.webhookEvents).set({ processedAt: new Date(), error: null }).where(eq(schema.webhookEvents.id, ev.id))
     if (result.tasks.length) await enqueueFollowups(ctx, ev.workspaceId, result.tasks)
     for (const e of result.events) await publish(ctx.redis, e)
-    if (ctx.config.ai.apiKey) for (const j of result.ai) await enqueueAi(ctx, j)
+    if (ctx.config.ai.apiKey) {
+      for (const j of result.ai) {
+        // AI is best effort: a queue error must not fail the already-stored message.
+        const queued = await enqueueAi(ctx, j).catch((err: Error) => {
+          ctx.log.warn({ err: err.message, kind: j.kind }, 'ai enqueue failed')
+          return false
+        })
+        if (!queued) ctx.log.info({ kind: j.kind }, 'ai job skipped (quota or error)')
+      }
+    }
   } catch (err) {
     await ctx.db.update(schema.webhookEvents).set({ error: err instanceof Error ? err.message.slice(0, 200) : 'error' }).where(eq(schema.webhookEvents.id, ev.id))
     throw err
