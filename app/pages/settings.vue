@@ -4,7 +4,9 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 const { can } = usePermissions()
 const links = computed<NavigationMenuItem[]>(() => [
   { label: 'Keamanan akun', icon: 'i-lucide-shield-check', to: '/settings/security' },
-  ...(can('team:view') ? [{ label: 'Tim', icon: 'i-lucide-users', to: '/settings/team' }] : [])
+  ...(can('team:view') ? [{ label: 'Tim', icon: 'i-lucide-users', to: '/settings/team' }] : []),
+  ...(can('channels:manage') ? [{ label: 'Kanal', icon: 'i-lucide-plug', to: '/settings/channels' }] : []),
+  ...(can('inbox:reply') ? [{ label: 'Balasan & template', icon: 'i-lucide-message-square-quote', to: '/settings/replies' }] : [])
 ])
 </script>
 

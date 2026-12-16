@@ -21,10 +21,12 @@ async function main() {
   const key = process.env.NUXT_ENCRYPTION_KEY
   if (!url || !key) throw new Error('NUXT_DATABASE_URL and NUXT_ENCRYPTION_KEY are required')
   // The demo accounts use a public password and TOTP secret: only ever seed a local database.
+  // "postgres" is deliberately not allowed: it is the production compose service name.
   const host = new URL(url).hostname
-  if (!['127.0.0.1', 'localhost', '::1', '[::1]', 'postgres'].includes(host)) {
+  if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host)) {
     throw new Error(`seed-dev refuses to seed non-local database host "${host}"`)
   }
+  if (process.env.ALLOW_DEV_SEED !== '1') throw new Error('set ALLOW_DEV_SEED=1 to confirm seeding demo accounts')
   const password = process.env.SEED_PASSWORD ?? 'Demo-Hema-2026!'
 
   const client = postgres(url, { max: 1 })

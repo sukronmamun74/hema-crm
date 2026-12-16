@@ -1,0 +1,58 @@
+// Display helpers. Everything is shown in Asia/Jakarta (WIB); data is stored in UTC.
+const TZ = 'Asia/Jakarta'
+const time = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: TZ })
+const day = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: TZ })
+const short = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', timeZone: TZ })
+const dateTime = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: TZ })
+const dayKeyFmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ })
+const idr = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 })
+
+const toDate = (v: string | Date) => (v instanceof Date ? v : new Date(v))
+
+export const fmtTime = (v: string | Date) => time.format(toDate(v))
+export const fmtDay = (v: string | Date) => day.format(toDate(v))
+export const fmtDateTime = (v: string | Date | null | undefined) => (v ? dateTime.format(toDate(v)) : '—')
+export const dayKey = (v: string | Date) => dayKeyFmt.format(toDate(v))
+export const fmtIdr = (v: number | null | undefined) => (v == null ? '—' : idr.format(v))
+
+/** "14.05" today, "Kemarin", or "12 Des". */
+export function fmtListTime(v: string | Date | null | undefined) {
+  if (!v) return ''
+  const d = toDate(v)
+  const today = dayKey(new Date())
+  if (dayKey(d) === today) return fmtTime(d)
+  if (dayKey(d) === dayKey(new Date(Date.now() - 86_400_000))) return 'Kemarin'
+  return short.format(d)
+}
+
+/** Phone for display: +62 812-3456-7890. */
+export function fmtPhone(e164: string | null | undefined) {
+  if (!e164) return ''
+  const m = e164.match(/^\+62(\d{3})(\d{3,4})(\d{3,4})$/)
+  return m ? `+62 ${m[1]}-${m[2]}-${m[3]}` : e164
+}
+
+export const contactLabel = (c: { name?: string | null, phone?: string | null }) => c.name || fmtPhone(c.phone) || 'Tanpa nama'
+
+/** SLA state for a conversation waiting on us (FR-INBOX-12): default 5 minutes. */
+export function slaState(lastInboundAt: string | null, lastMessageAt: string | null, now = Date.now(), slaMs = 5 * 60_000) {
+  if (!lastInboundAt || (lastMessageAt && new Date(lastMessageAt) > new Date(lastInboundAt))) return null
+  const waited = now - new Date(lastInboundAt).getTime()
+  if (waited >= slaMs) return 'late' as const
+  if (waited >= slaMs * 0.8) return 'warn' as const
+  return 'ok' as const
+}
+
+export function waitedLabel(lastInboundAt: string, now = Date.now()) {
+  const m = Math.floor((now - new Date(lastInboundAt).getTime()) / 60_000)
+  if (m < 1) return 'baru saja'
+  if (m < 60) return `${m} mnt`
+  const h = Math.floor(m / 60)
+  return h < 24 ? `${h} jam` : `${Math.floor(h / 24)} hr`
+}
+
+const SOURCE_LABELS: Record<string, string> = { whatsapp: 'WhatsApp', web_form: 'Form website', manual: 'Manual', import: 'Impor', instagram: 'Instagram', facebook: 'Facebook' }
+export function sourceLabel(channel?: string | null) {
+  if (!channel) return '—'
+  return SOURCE_LABELS[channel] ?? channel
+}

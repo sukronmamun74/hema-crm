@@ -15,6 +15,34 @@
       "when": 1797403652346,
       "tag": "0001_rls_and_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797405714727,
+      "tag": "0002_bumpy_ozymandias",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797405720703,
+      "tag": "0003_rls_inbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797405774040,
+      "tag": "0004_webhook_workspace",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797405842640,
+      "tag": "0005_message_template_params",
+      "breakpoints": true
     }
   ]
 }

@@ -24,7 +24,7 @@
     "worker:dev": "tsx watch worker/index.ts",
     "prepare": "simple-git-hooks || true",
     "user:create-owner": "tsx scripts/create-owner.ts",
-    "db:seed": "tsx scripts/seed-dev.ts",
+    "db:seed": "ALLOW_DEV_SEED=1 tsx scripts/seed-dev.ts",
     "user:unlock": "tsx scripts/unlock-user.ts"
   },
   "simple-git-hooks": {
@@ -38,9 +38,11 @@
     "@node-rs/argon2": "^2.2.2",
     "@nuxt/ui": "^4.13.2",
     "@vueuse/nuxt": "^15.1.0",
+    "aws4fetch": "^1.0.20",
     "bullmq": "^6.7.15",
     "drizzle-orm": "^0.45.4",
     "ioredis": "^6.2.0",
+    "libphonenumber-js": "^1.13.18",
     "nuxt": "^4.7.1",
     "nuxt-auth-utils": "^0.6.5",
     "otplib": "^13.6.0",

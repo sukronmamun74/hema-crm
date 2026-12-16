@@ -7,7 +7,9 @@ export const REDACT_PATHS = [
   'authorization', '*.authorization', 'headers.authorization', 'headers.cookie',
   'cookie', '*.cookie',
   'phone', '*.phone', 'email', '*.email',
-  'text', '*.text', 'body', '*.body'
+  'text', '*.text', 'body', '*.body',
+  'from', '*.from', 'wa_id', '*.wa_id', 'phoneE164', '*.phoneE164', 'profileName', '*.profileName',
+  'accessToken', '*.accessToken', 'accessTokenEnc', '*.accessTokenEnc'
 ]
 
 let logger: pino.Logger | undefined

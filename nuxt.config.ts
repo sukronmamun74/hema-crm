@@ -3,6 +3,13 @@ export default defineNuxtConfig({
 
   modules: ['@nuxt/ui', '@nuxt/eslint', '@vueuse/nuxt', 'nuxt-auth-utils'],
 
+  // Development-only routes. Not registered in production builds (SEC-DEV-1).
+  $development: {
+    nitro: {
+      handlers: [{ route: '/api/dev/simulate', method: 'post', handler: '~~/server/dev/simulate.post.ts' }]
+    }
+  },
+
   devtools: { enabled: true },
 
   app: {
@@ -26,6 +33,8 @@ export default defineNuxtConfig({
     databaseUrl: '',
     redisUrl: '',
     encryptionKey: '',
+    // Local media folder, used only when R2 is not configured (development).
+    mediaDir: '.data/media',
     // Session cookies are sealed by nuxt-auth-utils with a key derived from NUXT_APP_SECRET.
     session: {
       maxAge: 60 * 60 * 24 * 7,

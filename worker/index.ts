@@ -1,27 +1,69 @@
 /**
- * BullMQ worker process entry (same image as the app, different command).
- * Queues (inbound, outbound, followup, ai, exports, analytics) are registered in Fase 2.
- * For now it connects to Valkey, logs readiness and shuts down cleanly on SIGTERM.
+ * BullMQ worker process (same image as the app, different command).
+ * Queues: inbound (webhook items), outbound (sending + simulator statuses), followup (delayed tasks).
+ * Connects to Postgres as the app role (hema_app) so RLS applies here too (SEC-WH-8).
  */
+import { Worker } from 'bullmq'
+import { drizzle } from 'drizzle-orm/postgres-js'
 import { Redis } from 'ioredis'
 import pino from 'pino'
+import postgres from 'postgres'
+import * as schema from '../server/db/schema'
+import { REDACT_PATHS } from '../server/utils/logger'
+import { storageConfig } from '../server/services/config'
+import type { ServiceCtx } from '../server/services/context'
+import { runFollowupTask } from '../server/services/followup'
+import { processInboundEvent } from '../server/services/inbound'
+import { applySimulatedStatus, deliverOutbound } from '../server/services/outbound'
+import { QUEUE } from '../server/services/queues'
+import type { FollowupJob, InboundJob, OutboundJob, SimStatusJob } from '../server/services/queues'
 
-const log = pino({ base: { service: 'hema-crm-worker' } })
-const url = process.env.NUXT_REDIS_URL
-
-if (!url) {
-  log.error('NUXT_REDIS_URL is not set; worker cannot start')
-  process.exit(1)
+const log = pino({ base: { service: 'hema-crm-worker' }, redact: { paths: REDACT_PATHS, censor: '[redacted]' } })
+const env = process.env
+for (const k of ['NUXT_REDIS_URL', 'NUXT_DATABASE_URL', 'NUXT_ENCRYPTION_KEY'] as const) {
+  if (!env[k]) {
+    log.error(`${k} is not set; worker cannot start`)
+    process.exit(1)
+  }
 }
 
-const connection = new Redis(url, { maxRetriesPerRequest: null })
+const redis = new Redis(env.NUXT_REDIS_URL!, { maxRetriesPerRequest: null })
+const sqlClient = postgres(env.NUXT_DATABASE_URL!, { max: 5, idle_timeout: 30, connect_timeout: 5 })
+const ctx: ServiceCtx = {
+  db: drizzle(sqlClient, { schema }),
+  redis,
+  log,
+  config: {
+    encryptionKey: env.NUXT_ENCRYPTION_KEY!,
+    graphVersion: env.NUXT_META_GRAPH_VERSION || 'v23.0',
+    production: env.NODE_ENV === 'production',
+    storage: storageConfig({
+      accountId: env.NUXT_R2_ACCOUNT_ID, accessKeyId: env.NUXT_R2_ACCESS_KEY_ID, secretAccessKey: env.NUXT_R2_SECRET_ACCESS_KEY, bucket: env.NUXT_R2_BUCKET
+    }, env.NUXT_MEDIA_DIR || '.data/media')
+  }
+}
 
-connection.on('ready', () => log.info('worker connected to valkey; no queues registered yet'))
-connection.on('error', err => log.error({ err }, 'valkey connection error'))
+const workers = [
+  new Worker<InboundJob>(QUEUE.inbound, job => processInboundEvent(ctx, job.data.eventId), { connection: redis.duplicate(), concurrency: 5 }),
+  new Worker<OutboundJob | SimStatusJob>(QUEUE.outbound, async (job) => {
+    if (job.name === 'sim-status') return applySimulatedStatus(ctx, job.data as SimStatusJob)
+    const last = job.attemptsMade + 1 >= (job.opts.attempts ?? 1)
+    return deliverOutbound(ctx, job.data as OutboundJob, last)
+  }, { connection: redis.duplicate(), concurrency: 5, limiter: { max: 60, duration: 1000 } }),
+  new Worker<FollowupJob>(QUEUE.followup, job => runFollowupTask(ctx, job.data), { connection: redis.duplicate(), concurrency: 2 })
+]
+
+for (const w of workers) {
+  w.on('failed', (job, err) => log.warn({ queue: w.name, jobId: job?.id, attempts: job?.attemptsMade, err: err.message }, 'job failed'))
+  w.on('error', err => log.error({ queue: w.name, err: err.message }, 'worker error'))
+}
+log.info({ queues: workers.map(w => w.name), storage: ctx.config.storage.r2 ? 'r2' : 'local' }, 'worker started')
 
 async function shutdown(signal: string) {
   log.info({ signal }, 'worker shutting down')
-  await connection.quit().catch(() => {})
+  await Promise.allSettled(workers.map(w => w.close()))
+  await redis.quit().catch(() => {})
+  await sqlClient.end({ timeout: 5 }).catch(() => {})
   process.exit(0)
 }
 

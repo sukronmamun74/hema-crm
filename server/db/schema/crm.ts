@@ -14,6 +14,9 @@ export const senderTypeEnum = pgEnum('sender_type', ['contact', 'user', 'ai', 's
 export const messageStatusEnum = pgEnum('message_status', ['queued', 'sent', 'delivered', 'read', 'failed', 'received'])
 export const stageKindEnum = pgEnum('stage_kind', ['open', 'won', 'lost'])
 export const leadStatusEnum = pgEnum('lead_status', ['open', 'won', 'lost'])
+export const channelStatusEnum = pgEnum('channel_status', ['active', 'disabled', 'error'])
+export const followupStatusEnum = pgEnum('followup_status', ['scheduled', 'sent', 'replied', 'cancelled', 'failed', 'done'])
+export const followupKindEnum = pgEnum('followup_kind', ['auto', 'reminder'])
 
 const ws = () => uuid('workspace_id').notNull().references(() => workspaces.id)
 
@@ -38,11 +41,35 @@ export const contacts = pgTable('contacts', {
   index('contacts_ws_email_idx').on(t.workspaceId, t.email)
 ])
 
+/**
+ * A connected messaging account (FR-CHAN-01). Secrets live only in `accessTokenEnc`
+ * (AES-256-GCM, NUXT_ENCRYPTION_KEY) and never leave the server.
+ */
+export const channels = pgTable('channels', {
+  id: id(),
+  workspaceId: ws(),
+  type: channelTypeEnum('type').notNull(),
+  name: text('name').notNull(),
+  /** WhatsApp: phone_number_id (unique: routes inbound webhooks to this channel). */
+  externalId: text('external_id').notNull(),
+  config: jsonb('config').$type<{ wabaId?: string, displayPhone?: string, simulated?: boolean }>().notNull().default(sql`'{}'::jsonb`),
+  accessTokenEnc: text('access_token_enc'),
+  status: channelStatusEnum('status').notNull().default('active'),
+  defaultMode: conversationModeEnum('default_mode').notNull().default('assist'),
+  lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+  lastError: text('last_error'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt()
+}, t => [
+  uniqueIndex('channels_type_external_uq').on(t.type, t.externalId)
+])
+
 export const conversations = pgTable('conversations', {
   id: id(),
   workspaceId: ws(),
   contactId: uuid('contact_id').notNull().references(() => contacts.id),
   channel: channelTypeEnum('channel').notNull(),
+  channelId: uuid('channel_id').references(() => channels.id),
   assigneeId: uuid('assignee_id').references(() => users.id),
   mode: conversationModeEnum('mode').notNull().default('assist'),
   status: conversationStatusEnum('status').notNull().default('open'),
@@ -53,7 +80,8 @@ export const conversations = pgTable('conversations', {
   updatedAt: updatedAt()
 }, t => [
   index('conversations_ws_last_idx').on(t.workspaceId, t.lastMessageAt),
-  index('conversations_ws_assignee_idx').on(t.workspaceId, t.assigneeId)
+  index('conversations_ws_assignee_idx').on(t.workspaceId, t.assigneeId),
+  index('conversations_contact_idx').on(t.contactId)
 ])
 
 export const messages = pgTable('messages', {
@@ -67,6 +95,11 @@ export const messages = pgTable('messages', {
   body: text('body'),
   mediaKey: text('media_key'),
   mediaMime: text('media_mime'),
+  mediaName: text('media_name'),
+  mediaSize: integer('media_size'),
+  templateName: text('template_name'),
+  templateParams: jsonb('template_params').$type<string[]>(),
+  error: text('error'),
   providerMessageId: text('provider_message_id'),
   status: messageStatusEnum('status').notNull(),
   statusAt: jsonb('status_at').notNull().default(sql`'{}'::jsonb`),
@@ -120,7 +153,8 @@ export const leads = pgTable('leads', {
   deletedAt: deletedAt()
 }, t => [
   index('leads_ws_stage_idx').on(t.workspaceId, t.stageId),
-  index('leads_ws_created_idx').on(t.workspaceId, t.createdAt)
+  index('leads_ws_created_idx').on(t.workspaceId, t.createdAt),
+  index('leads_contact_idx').on(t.contactId)
 ])
 
 /** Domain event log — the source for reports (frd.md §11). */
@@ -142,6 +176,9 @@ export const activities = pgTable('activities', {
 /** Raw inbound webhook events for idempotency and replay (FR-CHAN-03/04). */
 export const webhookEvents = pgTable('webhook_events', {
   id: id(),
+  /** Resolved from the registered channel at receive time; never taken from the payload. */
+  workspaceId: uuid('workspace_id').references(() => workspaces.id),
+  channelId: uuid('channel_id').references(() => channels.id),
   provider: text('provider').notNull(),
   externalId: text('external_id').notNull(),
   payload: jsonb('payload').notNull(),
@@ -150,4 +187,74 @@ export const webhookEvents = pgTable('webhook_events', {
   error: text('error')
 }, t => [
   uniqueIndex('webhook_events_provider_ext_uq').on(t.provider, t.externalId)
+])
+
+/** Saved replies opened with "/" in the composer (FR-INBOX-06). */
+export const quickReplies = pgTable('quick_replies', {
+  id: id(),
+  workspaceId: ws(),
+  shortcut: text('shortcut').notNull(),
+  body: text('body').notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt()
+}, t => [
+  uniqueIndex('quick_replies_ws_shortcut_uq').on(t.workspaceId, t.shortcut)
+])
+
+/** Approved WhatsApp message templates, needed outside the 24-hour window (FR-INBOX-05). */
+export const messageTemplates = pgTable('message_templates', {
+  id: id(),
+  workspaceId: ws(),
+  name: text('name').notNull(),
+  language: text('language').notNull().default('id'),
+  category: text('category').notNull().default('UTILITY'),
+  /** Body with {{1}}, {{2}} placeholders, as approved by Meta. */
+  body: text('body').notNull(),
+  variableCount: smallint('variable_count').notNull().default(0),
+  approved: boolean('approved').notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt()
+}, t => [
+  uniqueIndex('message_templates_ws_name_lang_uq').on(t.workspaceId, t.name, t.language)
+])
+
+/** Simple follow-up rule (Fase 2: one step). FR-FUP-01 */
+export const followupRules = pgTable('followup_rules', {
+  id: id(),
+  workspaceId: ws(),
+  name: text('name').notNull(),
+  triggerStageId: uuid('trigger_stage_id').notNull().references(() => stages.id, { onDelete: 'cascade' }),
+  delayMinutes: integer('delay_minutes').notNull(),
+  /** Text sent when the 24-hour window is open. */
+  message: text('message').notNull(),
+  /** Template used when the window is closed; without it the task becomes a reminder. */
+  templateId: uuid('template_id').references(() => messageTemplates.id, { onDelete: 'set null' }),
+  active: boolean('active').notNull().default(true),
+  createdAt: createdAt(),
+  updatedAt: updatedAt()
+})
+
+export const followupTasks = pgTable('followup_tasks', {
+  id: id(),
+  workspaceId: ws(),
+  leadId: uuid('lead_id').references(() => leads.id),
+  contactId: uuid('contact_id').notNull().references(() => contacts.id),
+  ruleId: uuid('rule_id').references(() => followupRules.id, { onDelete: 'set null' }),
+  kind: followupKindEnum('kind').notNull().default('auto'),
+  dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
+  status: followupStatusEnum('status').notNull().default('scheduled'),
+  message: text('message'),
+  note: text('note'),
+  attempt: smallint('attempt').notNull().default(0),
+  cancelReason: text('cancel_reason'),
+  messageId: uuid('message_id').references(() => messages.id),
+  createdBy: uuid('created_by').references(() => users.id),
+  assigneeId: uuid('assignee_id').references(() => users.id),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  repliedAt: timestamp('replied_at', { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt()
+}, t => [
+  index('followup_tasks_ws_due_idx').on(t.workspaceId, t.status, t.dueAt),
+  index('followup_tasks_contact_idx').on(t.contactId)
 ])

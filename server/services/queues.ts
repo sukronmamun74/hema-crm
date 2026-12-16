@@ -1,0 +1,27 @@
+import { Queue } from 'bullmq'
+import type { Redis } from 'ioredis'
+
+export const QUEUE = { inbound: 'inbound', outbound: 'outbound', followup: 'followup' } as const
+export type QueueName = typeof QUEUE[keyof typeof QUEUE]
+
+// Jobs carry only IDs; the worker re-reads current state from the DB (SEC-FUP-1).
+export interface InboundJob { eventId: string }
+export interface OutboundJob { messageId: string, workspaceId: string }
+export interface SimStatusJob { messageId: string, workspaceId: string, status: 'delivered' | 'read' }
+export interface FollowupJob { taskId: string, workspaceId: string }
+
+export const OUTBOUND_ATTEMPTS = 3
+
+const queues = new Map<string, Queue>()
+
+export function getQueue(connection: Redis, name: QueueName): Queue {
+  let q = queues.get(name)
+  if (!q) {
+    q = new Queue(name, {
+      connection,
+      defaultJobOptions: { removeOnComplete: 1000, removeOnFail: 5000 }
+    })
+    queues.set(name, q)
+  }
+  return q
+}
