@@ -155,6 +155,13 @@
       "when": 1797502889841,
       "tag": "0021_absurd_leper_queen",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797503406329,
+      "tag": "0022_calm_vengeance",
+      "breakpoints": true
     }
   ]
 }

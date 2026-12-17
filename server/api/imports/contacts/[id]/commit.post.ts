@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { IMPORT_FIELDS } from '../../../../db/schema'
+import { IMPORT_PROCESSING_MS } from '../../../../services/import'
 import { QUEUE, getQueue } from '../../../../services/queues'
 
 const col = z.number().int().min(0).max(49)
@@ -25,7 +26,7 @@ export default defineEventHandler(async (event) => {
     if (row.status !== 'uploaded') throw createError({ statusCode: 409, statusMessage: 'Import ini sudah diproses' })
     if (Object.values(b.mapping).some(i => i !== undefined && i >= row.headers.length)) throw createError({ statusCode: 422, statusMessage: 'Kolom tidak ada di file' })
     try {
-      await tx.update(schema.contactImports).set({ status: 'processing', mapping: b.mapping, defaultTag: b.defaultTag ?? null, consentConfirmed: true })
+      await tx.update(schema.contactImports).set({ status: 'processing', mapping: b.mapping, defaultTag: b.defaultTag ?? null, consentConfirmed: true, expiresAt: new Date(Date.now() + IMPORT_PROCESSING_MS) })
         .where(eq(schema.contactImports.id, row.id))
     } catch (err) {
       // Unique index: one running import per workspace.

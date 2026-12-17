@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNull } from 'drizzle-orm'
+import { and, eq, gt, gte, inArray, isNull } from 'drizzle-orm'
 import webpush from 'web-push'
 import { can } from '../../shared/utils/permissions'
 import type { AppRole } from '../../shared/utils/permissions'
@@ -18,6 +18,8 @@ export interface PushJob { workspaceId: string, kind: PushKind, conversationId?:
 
 export const MAX_SUBSCRIPTIONS_PER_USER = 10
 const DEDUPE_SEC = 120
+/** Mirrors SESSION_IDLE_MS in server/utils/auth.ts (the worker cannot use Nitro auto-imports). */
+const SESSION_IDLE_MS = 8 * 60 * 60 * 1000
 const PER_USER_PER_HOUR = 30
 
 /** Known browser push services only (SEC-PUSH-2). */
@@ -50,7 +52,10 @@ const MESSAGES: Record<PushKind, { title: string, body: string }> = {
 
 /** Fire-and-forget from request handlers and other workers. */
 export async function queuePush(ctx: Pick<ServiceCtx, 'redis'>, job: PushJob) {
-  await getQueue(ctx.redis, QUEUE.push).add('push', job, { removeOnComplete: true, removeOnFail: 100 })
+  // One job per kind+conversation per dedupe window: a message flood is not a job flood (litar L-PUSH-2).
+  const bucket = Math.floor(Date.now() / (DEDUPE_SEC * 1000))
+  const jobId = `push-${job.workspaceId}-${job.kind}-${job.conversationId ?? 'none'}-${bucket}`
+  await getQueue(ctx.redis, QUEUE.push).add('push', job, { jobId, removeOnComplete: { age: DEDUPE_SEC }, removeOnFail: 100 })
 }
 
 /** Who may see this (SEC-PUSH-6): mirrors the inbox/booking visibility rules. */
@@ -85,9 +90,13 @@ export async function runPush(ctx: ServiceCtx, cfg: PushConfig | null, job: Push
     p256dh: schema.pushSubscriptions.p256dh, auth: schema.pushSubscriptions.auth
   }).from(schema.pushSubscriptions)
     .innerJoin(schema.sessions, eq(schema.sessions.id, schema.pushSubscriptions.sessionId))
+    .innerJoin(schema.users, eq(schema.users.id, schema.pushSubscriptions.userId))
     .where(and(
       eq(schema.pushSubscriptions.workspaceId, job.workspaceId), inArray(schema.pushSubscriptions.userId, users),
-      isNull(schema.sessions.revokedAt), gt(schema.sessions.expiresAt, now)
+      isNull(schema.sessions.revokedAt), gt(schema.sessions.expiresAt, now),
+      // Same rules as resolveSession: idle timeout, password change, deactivated user (litar L-PUSH-1).
+      gt(schema.sessions.lastSeenAt, new Date(now.getTime() - SESSION_IDLE_MS)),
+      gte(schema.sessions.createdAt, schema.users.passwordChangedAt), eq(schema.users.active, true)
     )))
   const msg = MESSAGES[job.kind]
   const url = job.kind === 'booking' ? '/bookings' : job.conversationId ? `/inbox/${job.conversationId}` : '/inbox'

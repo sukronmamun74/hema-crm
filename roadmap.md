@@ -155,16 +155,23 @@ Total menuju production: **± 9–12 minggu**.
 
 ## Fase 5 — Optimasi & Pengembangan (setelah Go-Live)
 
-| Prioritas | Fitur |
-|---|---|
-| Tinggi | Analyst Agent ringkasan harian + kirim ke WA owner (FR-AI-08, FR-RPT-14) |
-| Tinggi | Evaluasi kualitas AI: set uji percakapan nyata (anonim), ukur % draf diterima, iterasi prompt |
-| Sedang | Booking jadwal dari chat (`check_slot`, `create_booking`) |
-| Sedang | Notifikasi web push lead panas & SLA |
-| Sedang | Import CSV kontak, webhook keluar (FR-SET-08) |
-| Sedang | RAG embedding (pgvector) untuk KB besar |
-| Rendah | PWA installable untuk CS mobile |
-| Rendah | Integrasi pembayaran/invoice, broadcast tersegmentasi (patuh kebijakan Meta) |
+| Prioritas | Fitur | Status |
+|---|---|---|
+| Tinggi | Analyst Agent ringkasan harian (FR-AI-08, FR-RPT-14) | ✅ ringkasan tampil di dashboard. Kirim ke WA owner **ditunda**: butuh template Meta yang disetujui |
+| Tinggi | Evaluasi kualitas AI: % draf diterima, % handoff, guardrail | ✅ laporan kualitas AI. Iterasi prompt menunggu data percakapan nyata |
+| Sedang | Booking jadwal dari chat (`check_slot`, `create_booking`) | ✅ halaman Booking, pengaturan slot, AI membuat booking |
+| Sedang | Notifikasi web push (handoff, chat masuk, booking baru) | ✅ terikat ke sesi login, isi notifikasi generik |
+| Sedang | Import CSV kontak | ✅ preview, pemetaan kolom, laporan baris gagal |
+| Sedang | Webhook keluar (FR-SET-08) | ✅ HMAC, retry, nonaktif otomatis, riwayat kiriman |
+| Sedang | RAG embedding (pgvector) untuk KB besar | ⏳ ditunda (KB saat ini masih kecil) |
+| Rendah | PWA installable untuk CS mobile | ⏳ |
+| Rendah | Integrasi pembayaran/invoice, broadcast tersegmentasi (patuh kebijakan Meta) | ⏳ |
+
+**Hasil gerbang litar Fase 5:**
+- 5B (booking): **PASS-WITH-NOTES**. 2 Medium (kunci idempotensi bisa balapan, batas harian AI bisa terlewati saat paralel) dan 2 Low diperbaiki. Sisa Low: e2e IDOR dengan booking milik CS lain, dan uji batas tengah malam.
+- 5C (webhook keluar, import CSV, web push): **PASS-WITH-NOTES**, tanpa Critical/High. 3 Medium di import diperbaiki: rumus di judul kolom laporan gagal, import macet mengunci workspace dan menyimpan file selamanya, dan kontak yang sudah dianonimkan bisa muncul lagi lewat import (kini dicegah dengan hash HMAC). 5 Low juga diperbaiki (alasan gagal tidak lagi dikirim ke webhook, blokir rentang IPv6 tambahan, lease kiriman webhook, push mengikuti aturan sesi idle/ganti password, banjir pesan tidak membuat banjir job push). Sisa Low: parser CSV belum streaming, kontak hasil import belum menyimpan asal import.
+
+**Status Fase 5 (lokal):** semua fitur di atas berjalan di laptop. 303 unit test + 24 e2e lulus di build produksi. Belum diuji: kiriman webhook HTTPS ke server sungguhan dan notifikasi push di browser sungguhan (sandbox tanpa internet keluar), AI hanya diuji dengan server tiruan.
 
 ---
 

@@ -24,8 +24,9 @@ export const DISABLE_AFTER_FAILURES = 20
 const CONNECT_TIMEOUT_MS = 3_000
 const TOTAL_TIMEOUT_MS = 10_000
 const MAX_RESPONSE_BYTES = 1024
-const LEASE_MS = 2 * 60_000
-const BATCH = 20
+// Lease must outlast a whole batch of slow receivers (BATCH × 10 s), or another replica re-sends (litar L-OWH-3).
+const BATCH = 10
+const LEASE_MS = 4 * 60_000
 
 const BLOCKED_SUFFIXES = ['.local', '.internal', '.localhost', '.localdomain', '.lan', '.home', '.home.arpa', '.arpa', '.test', '.invalid', '.example', '.onion', '.corp', '.intranet']
 
@@ -70,7 +71,7 @@ for (const [net, prefix] of [
   ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4]
 ] as const) blocked.addSubnet(net, prefix, 'ipv4')
 for (const [net, prefix] of [
-  ['::', 128], ['::1', 128], ['64:ff9b::', 96], ['64:ff9b:1::', 48], ['100::', 64], ['2001::', 23], ['2001:db8::', 32],
+  ['::', 96], ['::ffff:0:0:0', 96], ['::1', 128], ['64:ff9b::', 96], ['64:ff9b:1::', 48], ['100::', 64], ['2001::', 23], ['2001:db8::', 32],
   ['2002::', 16], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8]
 ] as const) blocked.addSubnet(net, prefix, 'ipv6')
 

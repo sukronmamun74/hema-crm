@@ -6,6 +6,8 @@ export const DEV_TOTP_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'
 export const PASSWORD = process.env.SEED_PASSWORD ?? 'Demo-Hema-2026!'
 export const OWNER = 'owner@hema.test'
 export const AGENT = 'cs@hema.test'
+/** Second seeded agent: spreads logins across the per-email rate limit. */
+export const AGENT2 = 'cs2@hema.test'
 export const HAS_DB = process.env.E2E_DB === '1'
 
 export function totp() {

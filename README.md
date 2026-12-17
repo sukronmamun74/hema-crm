@@ -111,3 +111,10 @@ E2E di build produksi: `pnpm build`, jalankan `pnpm worker:dev`, lalu `E2E_DB=1 
 
 Perintah lain: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `E2E_DB=1 pnpm test:e2e` (butuh DB yang sudah di-seed).
 Panduan server produksi: [docs/ops/deploy.md](docs/ops/deploy.md).
+
+### Fase 5: booking, integrasi, import, notifikasi
+
+- **Booking** (`/bookings`): atur jam buka & kapasitas di Pengaturan → Bisnis. AI bisa mengecek slot dan membuat booking dari chat.
+- **Webhook keluar** (Pengaturan → Integrasi, khusus owner/admin): kirim event lead & booking ke sistem lain, ditandatangani HMAC (`X-Hema-Signature`). Penerima sebaiknya menolak timestamp lebih lama dari 5 menit dan membuang event ganda berdasarkan `X-Hema-Event-Id`.
+- **Import CSV** (Kontak → Import CSV): maks. 5 MB / 10.000 baris. Kontak yang sudah ada tidak pernah diubah.
+- **Notifikasi browser** (Pengaturan → Keamanan): butuh kunci VAPID. Buat sekali dengan `pnpm exec web-push generate-vapid-keys`, lalu isi `NUXT_PUBLIC_VAPID_PUBLIC_KEY`, `NUXT_VAPID_PRIVATE_KEY`, `NUXT_VAPID_SUBJECT` di `.env`.

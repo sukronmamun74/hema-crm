@@ -41,9 +41,11 @@ async function main() {
       passwordHash,
       totpSecretEnc: encryptString(DEV_TOTP_SECRET, key)
     })).workspace.id
-    // cs@: everyday agent. lockout@: viewer used by e2e to exercise the account lockout.
+    // cs@: everyday agent. cs2@: second agent so e2e stays under the per-email login limit.
+    // lockout@: viewer used by e2e to exercise the account lockout.
     await db.insert(schema.users).values([
       { workspaceId, email: 'cs@hema.test', name: 'Rina CS', role: 'agent', passwordHash },
+      { workspaceId, email: 'cs2@hema.test', name: 'Dimas CS', role: 'agent', passwordHash },
       { workspaceId, email: 'lockout@hema.test', name: 'Uji Kunci', role: 'viewer', passwordHash }
     ]).onConflictDoNothing({ target: schema.users.email })
     console.log(`seed: owner@hema.test / cs@hema.test, password "${password}", owner TOTP secret ${DEV_TOTP_SECRET}`)

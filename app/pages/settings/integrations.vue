@@ -124,7 +124,7 @@ const menu = (e: Endpoint) => [[
         variant="subtle"
         icon="i-lucide-key-round"
         title="Simpan secret ini sekarang"
-        description="Secret hanya ditampilkan sekali. Pakai untuk memeriksa header X-Hema-Signature (HMAC-SHA256 dari &quot;timestamp.body&quot;)."
+        description="Secret hanya ditampilkan sekali. Pakai untuk memeriksa header X-Hema-Signature (HMAC-SHA256 dari &quot;timestamp.body&quot;). Tolak timestamp lebih dari 5 menit dan abaikan X-Hema-Event-Id yang sudah pernah diterima."
         :close="{ onClick: () => (secret = '') }"
       >
         <template #actions>

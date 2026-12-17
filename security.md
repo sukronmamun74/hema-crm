@@ -226,7 +226,7 @@ Ringkasan kontrol wajib (MUST) per fitur Fase 5. ID dipakai litar saat review di
 
 **Web push**
 - SEC-PUSH-1 Kunci privat VAPID hanya di server/worker. SEC-PUSH-2 Allowlist host endpoint push (FCM, Mozilla, Windows, Apple), https:443, validasi panjang kunci.
-- SEC-PUSH-3 Langganan milik user dari sesi; endpoint unik; maks. 10/user. SEC-PUSH-4 Dihapus saat logout/revoke/nonaktif/404-410.
+- SEC-PUSH-3 Langganan milik user dari sesi; endpoint unik; maks. 10/user. SEC-PUSH-4 Dihapus saat logout/revoke/nonaktif/404-410; tidak dikirim ke sesi idle >8 jam atau sesi sebelum ganti password.
 - SEC-PUSH-5 Payload tanpa data pribadi (judul generik + URL relatif). SEC-PUSH-6 Penerima dihitung server sesuai visibilitas.
 - SEC-PUSH-7 Service worker same-origin, tidak meng-cache `/api`, klik hanya membuka URL relatif; CSP `worker-src 'self'`. SEC-PUSH-8 Dikirim dari worker dengan timeout, tanpa redirect, rate limit & dedupe.
 
@@ -235,7 +235,7 @@ Ringkasan kontrol wajib (MUST) per fitur Fase 5. ID dipakai litar saat review di
 - SEC-IMP-2 Parser streaming tervetting, batas ukuran record. SEC-IMP-3 Pemetaan kolom hanya ke field allowlist.
 - SEC-IMP-4 Validasi per baris (E.164, email, panjang). SEC-IMP-5 Tidak menimpa kontak lama, tidak mengubah opt-out, lewati kontak opt-out/dianonimkan.
 - SEC-IMP-6 Konfirmasi izin kontak; kontak hasil import tidak otomatis masuk follow-up/AI. SEC-IMP-7 Laporan baris gagal lewat `toCsv()` (anti formula).
-- SEC-IMP-8 Laporan gagal hanya untuk pemegang `contacts:import`, dihapus otomatis. SEC-IMP-9 Commit async idempoten, satu import aktif per workspace. SEC-IMP-10 Rate limit + audit (hitungan saja).
+- SEC-IMP-8 Laporan gagal hanya untuk pemegang `contacts:import`, dihapus otomatis. SEC-IMP-9 Commit async idempoten, satu import aktif per workspace. SEC-IMP-10 Rate limit + audit (hitungan saja). SEC-IMP-11 Import macet (>1 jam) ditandai gagal dan file unggahan dihapus. SEC-IMP-12 Nomor/email kontak yang dianonimkan disimpan sebagai hash HMAC (`contact_suppressions`) dan dilewati saat import.
 
 **Webhook keluar (FR-SET-08)**
 - SEC-OWH-1 `webhooks:manage` + step-up untuk buat/ubah URL/rotasi; audit; maks. 5 endpoint.

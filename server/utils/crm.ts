@@ -89,7 +89,7 @@ export async function moveLeadStage(tx: Tx, user: User, lead: LeadRow, stageId: 
     meta: { from: lead.stageId, to: stage.id, kind: stage.kind, durationMs: now.getTime() - lead.stageEnteredAt.getTime(), ...(lostReason && stage.kind === 'lost' ? { lostReason } : {}) }
   })
 
-  await emitWebhook(tx, lead.workspaceId, 'lead.stage_changed', leadPayload(updated!, { from_stage_id: lead.stageId, lost_reason: stage.kind === 'lost' ? lostReason ?? null : null }))
+  await emitWebhook(tx, lead.workspaceId, 'lead.stage_changed', leadPayload(updated!, { from_stage_id: lead.stageId }))
 
   // Automatic follow-ups belong to the stage that scheduled them.
   const cancelled = await tx.update(schema.followupTasks)

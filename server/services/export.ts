@@ -33,14 +33,14 @@ export function wib(d: Date | string | null | undefined) {
 
 export function toCsv(t: Table) {
   // BOM so Excel opens UTF-8 (names with accents, emoji) correctly.
-  return Buffer.from('\uFEFF' + stringify([t.headers, ...t.rows.map(r => r.map(safeCell))]), 'utf8')
+  return Buffer.from('\uFEFF' + stringify([t.headers.map(safeCell), ...t.rows.map(r => r.map(safeCell))]), 'utf8')
 }
 
 export async function toXlsx(t: Table, sheet: string) {
   const wb = new ExcelJS.Workbook()
   wb.creator = 'HEMA CRM'
   const ws = wb.addWorksheet(sheet)
-  ws.addRow(t.headers).font = { bold: true }
+  ws.addRow(t.headers.map(safeCell)).font = { bold: true }
   for (const r of t.rows) ws.addRow(r.map(safeCell))
   ws.views = [{ state: 'frozen', ySplit: 1 }]
   return Buffer.from(await wb.xlsx.writeBuffer())

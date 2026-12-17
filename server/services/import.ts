@@ -9,10 +9,13 @@ import { inWorkspace } from './context'
 import { toCsv } from './export'
 import { normalizePhone } from './phone'
 import { deleteObject, getObject, putObject } from './storage'
+import { suppressionHash } from './suppression'
 
 /** Contact import (Fase 5, security.md §17 SEC-IMP-*). */
 export const IMPORT_LIMITS = { bytes: 5 * 1024 * 1024, rows: 10_000, columns: 50, cellChars: 1000 } as const
 export const IMPORT_TTL_MS = 7 * 86_400_000
+/** A job still "processing" after this is treated as dead (litar L-IMP-2). */
+export const IMPORT_PROCESSING_MS = 60 * 60_000
 const BATCH = 500
 
 export class ImportFileError extends Error {}
@@ -135,13 +138,23 @@ export async function runImport(ctx: ServiceCtx, job: { importId: string, worksp
       const phones = chunk.map(c => c.contact.phoneE164).filter((p): p is string => !!p)
       const emails = chunk.map(c => c.contact.email).filter((e): e is string => !!e)
       // Existing contacts (including opted-out, anonymised or deleted ones) are left alone.
+      // Anonymised (erased) people are matched by keyed hash only.
+      const hashOf = (c: typeof chunk[number]) => [
+        ...(c.contact.phoneE164 ? [suppressionHash(ctx.config.encryptionKey, workspaceId, 'phone', c.contact.phoneE164)] : []),
+        ...(c.contact.email ? [suppressionHash(ctx.config.encryptionKey, workspaceId, 'email', c.contact.email)] : [])
+      ]
+      const allHashes = chunk.flatMap(hashOf)
+      const suppressed = new Set(allHashes.length
+        ? (await tx.select({ h: schema.contactSuppressions.hash }).from(schema.contactSuppressions)
+            .where(and(eq(schema.contactSuppressions.workspaceId, workspaceId), inArray(schema.contactSuppressions.hash, allHashes)))).map(r => r.h)
+        : [])
       const [byPhone, byEmail] = await Promise.all([
         phones.length ? tx.select({ v: schema.contacts.phoneE164 }).from(schema.contacts).where(and(eq(schema.contacts.workspaceId, workspaceId), inArray(schema.contacts.phoneE164, phones))) : [],
         emails.length ? tx.select({ v: schema.contacts.email }).from(schema.contacts).where(and(eq(schema.contacts.workspaceId, workspaceId), isNotNull(schema.contacts.email), inArray(schema.contacts.email, emails))) : []
       ])
       const knownPhone = new Set(byPhone.map(r => r.v))
       const knownEmail = new Set(byEmail.map(r => r.v))
-      const fresh = chunk.filter(c => !(c.contact.phoneE164 && knownPhone.has(c.contact.phoneE164)) && !(c.contact.email && knownEmail.has(c.contact.email)))
+      const fresh = chunk.filter(c => !hashOf(c).some(h => suppressed.has(h)) && !(c.contact.phoneE164 && knownPhone.has(c.contact.phoneE164)) && !(c.contact.email && knownEmail.has(c.contact.email)))
       skipped += chunk.length - fresh.length
       if (!fresh.length) return 0
       const rows = await tx.insert(schema.contacts).values(fresh.map(c => ({ workspaceId, ...c.contact })))
@@ -180,5 +193,31 @@ export async function expireImports(ctx: ServiceCtx) {
       return due.flatMap(d => [d.fileKey, d.reportKey]).filter((k): k is string => !!k)
     })
     for (const k of keys) await deleteObject(ctx.config.storage, k).catch(() => {})
+    // A crashed job must not keep the upload (PII) or block the next import forever.
+    const stuck = await inWorkspace(ctx.db, ws.id, async (tx) => {
+      const rows = await tx.select({ id: schema.contactImports.id, fileKey: schema.contactImports.fileKey }).from(schema.contactImports)
+        .where(and(eq(schema.contactImports.workspaceId, ws.id), eq(schema.contactImports.status, 'processing'), lte(schema.contactImports.expiresAt, new Date())))
+        .for('update', { skipLocked: true })
+      if (rows.length) {
+        await tx.update(schema.contactImports).set({ status: 'failed', error: 'Import terhenti, silakan unggah ulang', fileKey: null, finishedAt: new Date(), expiresAt: new Date(Date.now() + IMPORT_TTL_MS) })
+          .where(inArray(schema.contactImports.id, rows.map(r => r.id)))
+      }
+      return rows.map(r => r.fileKey).filter((k): k is string => !!k)
+    })
+    for (const k of stuck) await deleteObject(ctx.config.storage, k).catch(() => {})
   }
+}
+
+/** Called by the worker when the last attempt failed (litar L-IMP-2). */
+export async function failImport(ctx: ServiceCtx, job: { importId: string, workspaceId: string }) {
+  const keys = await inWorkspace(ctx.db, job.workspaceId, async (tx) => {
+    const [row] = await tx.select({ fileKey: schema.contactImports.fileKey }).from(schema.contactImports)
+      .where(and(eq(schema.contactImports.id, job.importId), eq(schema.contactImports.workspaceId, job.workspaceId), eq(schema.contactImports.status, 'processing')))
+      .for('update').limit(1)
+    if (!row) return []
+    await tx.update(schema.contactImports).set({ status: 'failed', error: 'Import gagal diproses, silakan coba lagi', fileKey: null, finishedAt: new Date(), expiresAt: new Date(Date.now() + IMPORT_TTL_MS) })
+      .where(eq(schema.contactImports.id, job.importId))
+    return row.fileKey ? [row.fileKey] : []
+  })
+  for (const k of keys) await deleteObject(ctx.config.storage, k).catch(() => {})
 }

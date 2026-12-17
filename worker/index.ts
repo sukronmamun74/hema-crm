@@ -6,7 +6,7 @@
  */
 import { purgePushSubscriptions, runPush } from '../server/services/push'
 import type { PushJob } from '../server/services/push'
-import { expireImports, runImport } from '../server/services/import'
+import { expireImports, failImport, runImport } from '../server/services/import'
 import { dispatchWebhooks, purgeWebhookDeliveries } from '../server/services/webhooks'
 import { Worker } from 'bullmq'
 import { drizzle } from 'drizzle-orm/postgres-js'
@@ -96,7 +96,15 @@ const workers = [
   }, { connection: redis.duplicate(), concurrency: 1 }),
   new Worker<ExportJob>(QUEUE.export, job => runExport(ctx, job.data), { connection: redis.duplicate(), concurrency: 1 }),
   new Worker<PushJob>(QUEUE.push, job => runPush(ctx, pushConfig, job.data), { connection: redis.duplicate(), concurrency: 2 }),
-  new Worker<ImportJob>(QUEUE.import, job => runImport(ctx, job.data), { connection: redis.duplicate(), concurrency: 1 }),
+  new Worker<ImportJob>(QUEUE.import, async (job) => {
+    try {
+      return await runImport(ctx, job.data)
+    } catch (err) {
+      // Last attempt: free the workspace for the next import and drop the uploaded file (litar L-IMP-2).
+      if (job.attemptsMade + 1 >= (job.opts.attempts ?? 1)) await failImport(ctx, job.data).catch(() => {})
+      throw err
+    }
+  }, { connection: redis.duplicate(), concurrency: 1 }),
   // Own queue: slow receivers (10 s timeout) must not hold up maintenance jobs.
   new Worker(QUEUE.webhook, () => dispatchWebhooks(ctx, appHosts), { connection: redis.duplicate(), concurrency: 1 })
 ]

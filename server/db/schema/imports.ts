@@ -37,3 +37,14 @@ export const contactImports = pgTable('contact_imports', {
   // One running import per workspace (SEC-IMP-9).
   uniqueIndex('contact_imports_one_active_uq').on(t.workspaceId).where(sql`status = 'processing'`)
 ])
+
+/**
+ * Keyed hashes (HMAC) of the phone/email of anonymised contacts, so a later import
+ * cannot silently bring an erased person back (litar L-IMP-3, UU PDP). No plaintext.
+ */
+export const contactSuppressions = pgTable('contact_suppressions', {
+  id: id(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id),
+  hash: text('hash').notNull(),
+  createdAt: createdAt()
+}, t => [uniqueIndex('contact_suppressions_ws_hash_uq').on(t.workspaceId, t.hash)])

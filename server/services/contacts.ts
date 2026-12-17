@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
+import { suppressionHash } from './suppression'
 import * as schema from '../db/schema'
 import type { AppTx } from './context'
 
@@ -85,7 +86,7 @@ export const REDACTED = '[dihapus]'
  * FR-CONT-06 (UU PDP): remove personal data but keep the rows, so statistics stay correct.
  * Returns media keys to delete from storage after commit.
  */
-export async function anonymizeContact(tx: AppTx, workspaceId: string, contactId: string, actorId: string) {
+export async function anonymizeContact(tx: AppTx, workspaceId: string, contactId: string, actorId: string, suppressKey: string) {
   const [c] = await tx.select().from(schema.contacts).where(eq(schema.contacts.id, contactId)).for('update').limit(1)
   if (!c || c.deletedAt) throw new ContactOpError(404, 'Kontak tidak ditemukan')
   if (c.anonymizedAt) throw new ContactOpError(409, 'Kontak ini sudah dianonimkan')
@@ -97,6 +98,12 @@ export async function anonymizeContact(tx: AppTx, workspaceId: string, contactId
     await tx.update(schema.webhookEvents).set({ payload: sql`'{"redacted":true}'::jsonb` })
       .where(and(eq(schema.webhookEvents.workspaceId, workspaceId), sql`${schema.webhookEvents.payload}::text like ${'%' + v.replace(/[%_\\]/g, '\\$&') + '%'}`))
   }
+  // Remember (as keyed hashes only) who was erased, so an import cannot recreate them (litar L-IMP-3).
+  const suppress = [
+    ...(c.phoneE164 ? [suppressionHash(suppressKey, workspaceId, 'phone', c.phoneE164)] : []),
+    ...(c.email ? [suppressionHash(suppressKey, workspaceId, 'email', c.email)] : [])
+  ]
+  if (suppress.length) await tx.insert(schema.contactSuppressions).values(suppress.map(hash => ({ workspaceId, hash }))).onConflictDoNothing()
   await tx.update(schema.contacts).set({
     name: null, phoneE164: null, email: null, igId: null, psid: null, visitorId: null, notes: null, tags: [],
     optOutAt: c.optOutAt ?? now, anonymizedAt: now, updatedAt: now

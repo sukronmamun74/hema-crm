@@ -11,7 +11,7 @@ export default defineEventHandler(async (event) => {
   const result = await withWorkspace(user.workspaceId, async (tx) => {
     await loadContact(tx, user, id)
     try {
-      return await anonymizeContact(tx, user.workspaceId, id, user.id)
+      return await anonymizeContact(tx, user.workspaceId, id, user.id, useServices().config.encryptionKey)
     } catch (err) {
       if (err instanceof ContactOpError) throw createError({ statusCode: err.status, statusMessage: err.message })
       throw err
