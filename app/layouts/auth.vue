@@ -13,5 +13,19 @@
     <p class="text-xs text-dimmed">
       Data pelanggan dilindungi. Jangan bagikan password atau kode verifikasi.
     </p>
+    <nav class="flex gap-4 text-xs">
+      <ULink
+        to="/privacy"
+        class="text-muted hover:text-default"
+      >
+        Kebijakan Privasi
+      </ULink>
+      <ULink
+        to="/terms"
+        class="text-muted hover:text-default"
+      >
+        Syarat Layanan
+      </ULink>
+    </nav>
   </div>
 </template>

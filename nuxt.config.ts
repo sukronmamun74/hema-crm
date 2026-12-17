@@ -52,7 +52,9 @@ export default defineNuxtConfig({
     leadForm: { origins: '', workspaceId: '' },
     public: {
       appName: 'HEMA CRM',
-      turnstileSiteKey: ''
+      turnstileSiteKey: '',
+      // Shown on /privacy and /terms (NUXT_PUBLIC_LEGAL_*). Fill before going live.
+      legal: { company: '', address: '', email: '', whatsapp: '' }
     }
   },
   compatibilityDate: '2026-12-01',

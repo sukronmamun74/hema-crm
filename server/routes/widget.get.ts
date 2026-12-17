@@ -63,6 +63,8 @@ button:disabled{opacity:.5;cursor:default}
 .start{padding:16px;display:flex;flex-direction:column;gap:10px}
 .start p{margin:0;color:var(--muted);font-size:13px}.start label{font-size:13px;font-weight:500;display:flex;flex-direction:column;gap:4px}
 .err{color:#dc2626;font-size:13px;min-height:1em}
+.start label.consent{flex-direction:row;align-items:flex-start;gap:8px;font-weight:400;color:var(--muted)}
+.consent input{flex:none;margin-top:3px;accent-color:var(--primary)}.consent a{color:var(--primary)}
 </style></head>
 <body><div class="app">
 <header id="title"></header>
@@ -70,7 +72,7 @@ button:disabled{opacity:.5;cursor:default}
   <p>Isi nama untuk mulai chat. Nomor WhatsApp opsional, agar kami bisa menghubungi lagi.</p>
   <label>Nama<input id="name" autocomplete="name" maxlength="80" required></label>
   <label>No. WhatsApp (opsional)<input id="phone" inputmode="tel" autocomplete="tel" maxlength="32"></label>
-  <p>Dengan mulai chat, kamu setuju pesanmu disimpan untuk keperluan layanan.</p>
+  <label class="consent"><input id="consent" type="checkbox"> <span>Saya setuju data dan pesan saya diproses sesuai <a href="/privacy" target="_blank" rel="noopener">Kebijakan Privasi</a> untuk keperluan layanan.</span></label>
   <div id="ts"></div>
   <div class="err" id="err" role="alert"></div>
   <button id="go" type="button">Mulai chat</button>
@@ -117,10 +119,11 @@ button:disabled{opacity:.5;cursor:default}
   }
   $('go').onclick = async () => {
     $('err').textContent = ''
+    if (!$('consent').checked) { $('err').textContent = 'Centang persetujuan Kebijakan Privasi dulu.'; return }
     if (cfg.siteKey && !tsToken) { $('err').textContent = 'Tunggu verifikasi keamanan selesai.'; return }
     $('go').disabled = true
     try {
-      const r = await api('session', { method: 'POST', body: JSON.stringify({ key: cfg.key, name: $('name').value, phone: $('phone').value || undefined, turnstileToken: tsToken || undefined }) })
+      const r = await api('session', { method: 'POST', body: JSON.stringify({ key: cfg.key, name: $('name').value, phone: $('phone').value || undefined, consent: true, turnstileToken: tsToken || undefined }) })
       token = r.token; greeting = r.greeting; localStorage.setItem(store, JSON.stringify({ token, greeting })); show()
     } catch (e) { $('err').textContent = e.message; if (tsId !== null) { tsToken = null; window.turnstile.reset(tsId) } } finally { $('go').disabled = false }
   }

@@ -1,4 +1,5 @@
 import { chatSessionSchema } from '#shared/schemas/webchat'
+import { LEGAL_VERSION } from '#shared/utils/legal'
 import { normalizePhone } from '../../../services/phone'
 
 // Start a website chat (FR-CHAN-08): creates the visitor contact and returns a signed token.
@@ -24,7 +25,7 @@ export default defineEventHandler(async (event) => {
     }).returning({ id: schema.contacts.id })
     await tx.insert(schema.activities).values({
       workspaceId: channel.workspaceId, actorType: 'contact', actorId: contact!.id, verb: 'webchat.started', objectType: 'contact', objectId: contact!.id,
-      meta: phone ? { claimedPhone: phone } : {}
+      meta: { consent: { version: LEGAL_VERSION, at: new Date().toISOString() }, ...(phone ? { claimedPhone: phone } : {}) }
     })
   })
   setResponseStatus(event, 201)

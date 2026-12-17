@@ -1,5 +1,6 @@
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { publicLeadSchema } from '#shared/schemas/crm'
+import { LEGAL_VERSION } from '#shared/utils/legal'
 import { normalizePhone } from '../../services/phone'
 import { ensureLead } from '../../services/leads'
 import { publish } from '../../services/events'
@@ -50,7 +51,7 @@ export default defineEventHandler(async (event) => {
     if (lead) {
       await tx.insert(schema.activities).values({
         workspaceId: ws.id, actorType: 'contact', verb: 'form.submitted', objectType: 'lead', objectId: lead.id,
-        meta: { form: body.form ?? null, hasMessage: !!body.message, utm: body.utm ?? null }
+        meta: { form: body.form ?? null, hasMessage: !!body.message, utm: body.utm ?? null, consent: { version: LEGAL_VERSION, at: new Date().toISOString() } }
       })
       // One open reminder per lead, so repeated submissions can't flood the CS task list.
       const [pending] = await tx.select({ id: schema.followupTasks.id }).from(schema.followupTasks).where(and(

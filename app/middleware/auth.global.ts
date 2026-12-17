@@ -2,7 +2,9 @@ import type { Permission } from '#shared/utils/permissions'
 import { can, requires2fa } from '#shared/utils/permissions'
 
 const GUEST_ONLY = ['/login', '/two-factor', '/forgot-password', '/reset-password']
-const PUBLIC = [...GUEST_ONLY, '/accept-invite']
+// Legal pages are public for everyone, logged in or not.
+const LEGAL = ['/privacy', '/terms']
+const PUBLIC = [...GUEST_ONLY, '/accept-invite', ...LEGAL]
 
 declare module '#app' {
   interface PageMeta {
@@ -12,6 +14,8 @@ declare module '#app' {
 
 export default defineNuxtRouteMiddleware((to) => {
   const { loggedIn, user } = useUserSession()
+
+  if (LEGAL.includes(to.path)) return
 
   if (!loggedIn.value || !user.value) {
     if (PUBLIC.includes(to.path)) return
