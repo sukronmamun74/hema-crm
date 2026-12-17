@@ -1,0 +1,12 @@
+# /etc/wireguard/wg0.conf on the DB VPS. chmod 600.
+[Interface]
+Address = 10.10.0.2/30
+ListenPort = 51820
+PrivateKey = <DB_PRIVATE_KEY>
+
+[Peer]
+# APP VPS
+PublicKey = <APP_PUBLIC_KEY>
+PresharedKey = <same PSK as the app side>
+AllowedIPs = 10.10.0.1/32
+Endpoint = <APP_PUBLIC_IP>:51820

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, eq, gte, lte, sql } from 'drizzle-orm'
+import { and, eq, gte, isNull, lte, sql } from 'drizzle-orm'
 import ExcelJS from 'exceljs'
 import { stringify } from 'csv-stringify/sync'
 import * as schema from '../db/schema'
@@ -127,7 +127,8 @@ export async function runExport(ctx: ServiceCtx, job: ExportJob) {
     const [row] = await tx.select().from(schema.dataExports).where(eq(schema.dataExports.id, job.exportId)).limit(1)
     if (!row || row.status !== 'queued') return null
     // Permission is re-checked at run time: the requester may have been removed meanwhile.
-    const [u] = await tx.select({ role: schema.users.role, active: schema.users.active }).from(schema.users).where(eq(schema.users.id, row.requestedBy)).limit(1)
+    const [u] = await tx.select({ role: schema.users.role, active: schema.users.active }).from(schema.users)
+      .where(and(eq(schema.users.id, row.requestedBy), eq(schema.users.workspaceId, job.workspaceId), isNull(schema.users.deletedAt))).limit(1)
     if (!u?.active || !can(u.role, 'data:export')) {
       await tx.update(schema.dataExports).set({ status: 'failed', error: 'not_allowed' }).where(eq(schema.dataExports.id, row.id))
       return null

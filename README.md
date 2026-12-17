@@ -80,5 +80,20 @@ Isi basis pengetahuan (harga, layanan, area, FAQ) di menu **AI** — draf yang m
 **Form lead di website:** `POST /api/public/leads`. Atur `NUXT_LEAD_FORM_ORIGINS` (domain website, dipisah koma),
 `NUXT_LEAD_FORM_WORKSPACE_ID`, dan kunci Turnstile (wajib di produksi).
 
+### Fase 3: omnichannel, AI otomatis, laporan
+
+- **Messenger, Instagram DM, Lead Ads:** Pengaturan → Kanal → *Hubungkan kanal*. Webhook Meta: `https://<domain>/api/webhooks/meta`
+  (field `messages` untuk Page & Instagram, `leadgen` untuk Lead Ads). Butuh Page access token yang sama dengan yang dipakai di Meta Business.
+- **Chat di website:** buat kanal *Chat website*, isi domain website (https) yang boleh memasang widget, lalu tempel
+  potongan `<script>` yang muncul di halaman kanal ke website.
+- **Mode AI otomatis:** per kanal/percakapan pilih mode **AI**. AI membalas sendiri memakai basis pengetahuan, dan otomatis
+  menyerahkan ke CS untuk komplain, pertanyaan di luar KB, atau saat ragu.
+- **Pengaturan → Bisnis:** jam kerja, hari libur, balasan otomatis di luar jam kerja, SLA per kanal, tag, alasan gagal.
+- **Laporan:** menu *Laporan* (filter tanggal, kanal, CS) + ekspor CSV/Excel (file sekali unduh, hilang setelah 1 jam).
+- **Pisah VPS app & database** (untuk produksi): [docs/ops/vps-split.md](docs/ops/vps-split.md).
+
+E2E di build produksi: `pnpm build`, jalankan `pnpm worker:dev`, lalu `E2E_DB=1 pnpm test:e2e`
+(pakai `PW_CHROMIUM_PATH` jika Chromium sudah terpasang di mesin).
+
 Perintah lain: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `E2E_DB=1 pnpm test:e2e` (butuh DB yang sudah di-seed).
 Panduan server produksi: [docs/ops/deploy.md](docs/ops/deploy.md).

@@ -1,0 +1,56 @@
+# Fase 3.10 — Database VPS (split topology). Only PostgreSQL runs here.
+# The port is published on the WireGuard address ONLY (10.10.0.2), never on the public IP,
+# and pg_hba accepts the app VPS peer (10.10.0.1) only. Runbook: docs/ops/vps-split.md
+# Usage:  docker compose -f docker-compose.db.yml up -d
+name: hema-db
+
+services:
+  postgres:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    shm_size: 512m
+    env_file: .env.postgres   # POSTGRES_PASSWORD, HEMA_OWNER/APP/READONLY_PASSWORD
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --data-checksums"
+      DB_ALLOWED_PEER: ${DB_ALLOWED_PEER:-10.10.0.1/32}
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - log_connections=on
+      - -c
+      - log_disconnections=on
+      - -c
+      - log_min_duration_statement=500
+      - -c
+      - shared_buffers=2GB
+      - -c
+      - effective_cache_size=5GB
+      - -c
+      - max_connections=120
+    ports:
+      # Bind to the wg0 address. Docker publishes ports through iptables and bypasses ufw,
+      # so never use "5432:5432" here: that would expose Postgres on the public IP.
+      - "${WG_DB_ADDR:-10.10.0.2}:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/01-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
+      - ./docker/postgres/02-split-hba.sh:/docker-entrypoint-initdb.d/02-split-hba.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      retries: 10
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+    deploy:
+      resources:
+        limits: { memory: 6g }
+
+volumes:
+  pgdata:

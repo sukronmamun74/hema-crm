@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { safeCell, toCsv, wib } from '../../server/services/export'
+import { safeCell, toCsv, toXlsx, wib } from '../../server/services/export'
 import { isBusinessOpen } from '../../server/services/hours'
 import { workspaceSettingsSchema } from '../../shared/schemas/settings'
 import { reportQuerySchema } from '../../shared/schemas/reports'
@@ -19,6 +19,10 @@ describe('export cells (SEC-IN-6)', () => {
     expect(out.startsWith('\uFEFF')).toBe(true)
     expect(out).toContain('"\'=HYPERLINK(""x"")"')
     expect(out).toContain('"koma, kutip ""q"""')
+  })
+  it('builds an XLSX workbook (exceljs with overridden deps)', async () => {
+    const buf = await toXlsx({ headers: ['a'], rows: [['=1+1'], [2]] }, 'Data')
+    expect(buf.subarray(0, 2).toString()).toBe('PK')
   })
   it('formats timestamps in WIB', () => {
     expect(wib('2026-12-16T20:30:00Z')).toBe('2026-12-17 03:30')
@@ -57,6 +61,7 @@ describe('settings and report schemas', () => {
     expect(reportQuerySchema.safeParse({ from: '2026-12-17', to: '2026-12-01' }).success).toBe(false)
     expect(reportQuerySchema.safeParse({ from: '2025-01-01', to: '2026-12-17' }).success).toBe(false)
     expect(reportQuerySchema.safeParse({ from: '2026-12-01', to: '2026-12-17', channel: 'sms' }).success).toBe(false)
+    expect(reportQuerySchema.safeParse({ from: '2026-02-30', to: '2026-03-01' }).success).toBe(false)
   })
   it('requires explicit confirmation for anonymize and distinct ids for merge', () => {
     expect(contactAnonymizeSchema.safeParse({ confirm: 'hapus' }).success).toBe(false)

@@ -10,7 +10,7 @@ export interface OutboundJob { messageId: string, workspaceId: string }
 export interface SimStatusJob { messageId: string, workspaceId: string, status: 'delivered' | 'read' }
 export interface FollowupJob { taskId: string, workspaceId: string }
 export type AiJob
-  = | { kind: 'draft', workspaceId: string, conversationId: string }
+  = | { kind: 'draft', workspaceId: string, conversationId: string, channelType?: string }
     | { kind: 'intake', workspaceId: string, leadId: string }
 
 export interface ExportJob { exportId: string, workspaceId: string }

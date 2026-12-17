@@ -97,21 +97,25 @@ Total menuju production: **± 9–12 minggu**.
 
 ## Fase 3 — v1.0: Omnichannel, AI Penuh, Laporan (Minggu 7–9)
 
-| # | Tugas | Req |
-|---|---|---|
-| 3.1 | Instagram DM & Messenger | FR-CHAN-03 |
-| 3.2 | Meta Lead Ads (leadgen) + atribusi kampanye/ad; referral Click-to-WhatsApp | FR-CHAN-06, FR-RPT-10 |
-| 3.3 | Chat widget website | FR-CHAN-08 |
-| 3.4 | Responder mode **AI penuh** + tools (`search_kb`, `handoff_to_human`) + prompt caching | FR-AI-04,13 |
-| 3.5 | Follow-up multi-langkah + Follow-up Agent personal | FR-FUP-01..07, FR-AI-07 |
-| 3.6 | Laporan lengkap: funnel, kampanye, tim CS, AI, follow-up; materialized view | FR-RPT-03..12,15 |
-| 3.7 | Ekspor CSV/XLSX via antrian | FR-RPT-13 |
-| 3.8 | Merge duplikat kontak, hapus/anonimisasi data | FR-CONT-03,06 |
-| 3.9 | Pengaturan: jam kerja, SLA, template WA sync, tag, audit log viewer | FR-SET-01..07 |
-| 3.10 | Pisah VPS: **App** dan **Database** (Contabo, private network/WireGuard) | blueprint §6.1 |
+| # | Tugas | Req | Status |
+|---|---|---|---|
+| 3.1 | Instagram DM & Messenger | FR-CHAN-03 | ✅ (diuji dengan webhook bertanda tangan + simulasi kirim) |
+| 3.2 | Meta Lead Ads (leadgen) + atribusi kampanye/ad; referral Click-to-WhatsApp | FR-CHAN-06, FR-RPT-10 | ✅ |
+| 3.3 | Chat widget website | FR-CHAN-08 | ✅ (iframe terpisah, CSP nonce, token pengunjung 30 hari) |
+| 3.4 | Responder mode **AI penuh** + tools (`search_kb`, `handoff_to_human`) + prompt caching | FR-AI-04,13 | ✅ (diuji dengan API tiruan; belum dengan API key asli) |
+| 3.5 | Follow-up multi-langkah + Follow-up Agent personal | FR-FUP-01..07, FR-AI-07 | ✅ (maks. 5 langkah) |
+| 3.6 | Laporan lengkap: funnel, kampanye, tim CS, AI, follow-up; materialized view | FR-RPT-03..12,15 | ✅ (MV di-refresh tiap 15 menit) |
+| 3.7 | Ekspor CSV/XLSX via antrian | FR-RPT-13 | ✅ (unduh sekali, kedaluwarsa 1 jam, anti formula-injection) |
+| 3.8 | Merge duplikat kontak, hapus/anonimisasi data | FR-CONT-03,06 | ✅ (termasuk payload webhook mentah + purge harian 30 hari) |
+| 3.9 | Pengaturan: jam kerja, SLA, template WA sync, tag, audit log viewer | FR-SET-01..07 | ✅ (balasan di luar jam kerja otomatis) |
+| 3.10 | Pisah VPS: **App** dan **Database** (Contabo, private network/WireGuard) | blueprint §6.1 | ✅ konfigurasi + runbook (`docs/ops/vps-split.md`); dijalankan saat go-live |
 
 **DoD:** semua story v1.0 di prd.md lulus AC; data laporan cocok dengan perhitungan manual sampel 50 lead.
 **Gerbang litar:** review semua modul baru PASS.
+
+**Hasil gerbang litar Fase 3:** awalnya BLOCK (2 High: sinkron template dan daftar CS di laporan membaca kanal/user workspace lain karena tabel `channels`/`users` tanpa RLS tidak difilter). Diperbaiki bersama 4 Medium & 5 Low + e2e isolasi dua workspace. Dibawa ke Fase 4: Turnstile pada widget chat, step-up TOTP untuk anonimisasi/ekspor, widget di subdomain terpisah, lint otomatis untuk query tabel tanpa RLS.
+
+**Status Fase 3 (lokal):** semua tugas selesai di laptop. 106 unit test + e2e (auth, inbox, laporan, isolasi workspace) lulus di build produksi. Belum: uji dengan akun Meta/WA & API key Claude asli, dan pencocokan laporan dengan 50 lead nyata (butuh data pilot).
 
 ---
 

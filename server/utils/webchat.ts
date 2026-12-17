@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm'
 import type { H3Event } from 'h3'
 
 // Website chat widget (FR-CHAN-08). The visitor holds a signed, stateless token
-// "<visitorId>.<channelId>.<hmac>" kept in the widget iframe's localStorage: third-party
+// "<visitorId>.<channelId>.<issuedAt base36>.<hmac>" kept in the widget iframe's localStorage: third-party
 // cookies are blocked by modern browsers, partitioned storage is not. The HMAC key is derived
 // from NUXT_ENCRYPTION_KEY with a purpose label, so it can't be confused with other tokens.
 
@@ -14,16 +14,23 @@ function mac(data: string) {
   return createHmac('sha256', `webchat-v1:${useRuntimeConfig().encryptionKey}`).update(data).digest('base64url')
 }
 
-export function issueVisitorToken(channelId: string) {
+/** A leaked token stops working after this; the widget then simply starts a new chat (litar L-3). */
+export const VISITOR_TOKEN_TTL_SEC = 30 * 86_400
+
+export function issueVisitorToken(channelId: string, now = Date.now()) {
   const visitorId = randomUUID()
-  return { visitorId, token: `${visitorId}.${channelId}.${mac(`${visitorId}.${channelId}`)}` }
+  const iat = Math.floor(now / 1000).toString(36)
+  const data = `${visitorId}.${channelId}.${iat}`
+  return { visitorId, token: `${data}.${mac(data)}` }
 }
 
-export function verifyVisitorToken(token: string | undefined) {
+export function verifyVisitorToken(token: string | undefined, now = Date.now()) {
   if (!token || token.length > 200) return null
-  const [visitorId, channelId, sig] = token.split('.')
-  if (!visitorId || !channelId || !sig || !UUID_RE.test(visitorId) || !UUID_RE.test(channelId)) return null
-  return safeEqual(sig, mac(`${visitorId}.${channelId}`)) ? { visitorId, channelId } : null
+  const [visitorId, channelId, iat, sig, ...rest] = token.split('.')
+  if (rest.length || !visitorId || !channelId || !iat || !sig || !UUID_RE.test(visitorId) || !UUID_RE.test(channelId) || !/^[0-9a-z]{1,10}$/.test(iat)) return null
+  if (!safeEqual(sig, mac(`${visitorId}.${channelId}.${iat}`))) return null
+  const age = Math.floor(now / 1000) - Number.parseInt(iat, 36)
+  return age >= -300 && age <= VISITOR_TOKEN_TTL_SEC ? { visitorId, channelId } : null
 }
 
 export async function loadWebchatChannel(by: { key?: string, id?: string }) {

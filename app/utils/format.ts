@@ -110,7 +110,12 @@ const ACTIVITY_LABELS: Record<string, string> = {
   'followup.created': 'Follow-up dibuat',
   'followup.done': 'Follow-up selesai',
   'followup.cancelled': 'Follow-up dibatalkan',
-  'followup.rescheduled': 'Follow-up dijadwal ulang'
+  'followup.rescheduled': 'Follow-up dijadwal ulang',
+  'webchat.started': 'Mulai chat di website',
+  'contact.merged': 'Kontak digabung',
+  'contact.anonymized': 'Data pribadi dihapus',
+  'lead.form_submitted': 'Mengisi form',
+  'followup.personalized': 'Pesan follow-up dipersonalisasi AI'
 }
 export const activityLabel = (verb: string) => ACTIVITY_LABELS[verb] ?? verb
 

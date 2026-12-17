@@ -121,7 +121,9 @@ export default defineEventHandler(async (event) => {
     let agents: Row[] = []
     let members: Row[] = []
     if (all) {
-      members = await rows(sql`select u.id, u.name from users u where u.active = true order by u.name`)
+      // users has no RLS: filter the workspace explicitly (same scope as /api/members).
+      const memberF = sql`u.workspace_id = ${user.workspaceId} and u.active = true and u.deleted_at is null and u.role in ('owner', 'admin', 'supervisor', 'agent')`
+      members = await rows(sql`select u.id, u.name from users u where ${memberF} order by u.name`)
       agents = await rows(sql`
         select u.id, u.name,
           (select count(*) from conversations c where c.assignee_id = u.id and ${inRange(sql`c.created_at`)} and ${q.channel ? sql`c.channel = ${q.channel}` : sql`true`}) as conversations,
@@ -132,7 +134,7 @@ export default defineEventHandler(async (event) => {
              and ${inRange(sql`l.closed_at`)} and ${q.channel ? sql`coalesce(l.source->>'channel', 'lainnya') = ${q.channel}` : sql`true`}) as won,
           (select coalesce(sum(l.value_idr), 0) from leads l where l.owner_id = u.id and l.deleted_at is null and l.status = 'won'
              and ${inRange(sql`l.closed_at`)} and ${q.channel ? sql`coalesce(l.source->>'channel', 'lainnya') = ${q.channel}` : sql`true`}) as revenue
-        from users u where u.active = true ${q.assigneeId ? sql`and u.id = ${q.assigneeId}` : sql``}
+        from users u where ${memberF} ${q.assigneeId ? sql`and u.id = ${q.assigneeId}` : sql``}
         order by u.name`)
     }
 

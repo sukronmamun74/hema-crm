@@ -46,8 +46,10 @@ export async function mergeContacts(tx: AppTx, workspaceId: string, targetId: st
   }
   const fill: Partial<Contact> = {}
   for (const k of IDENTITY) if (!target[k] && source[k]) Object.assign(fill, { [k]: source[k] })
-  // Release unique identifiers on the source first, then give them to the target.
-  await tx.update(schema.contacts).set({ phoneE164: null, igId: null, psid: null, visitorId: null, deletedAt: new Date(), updatedAt: new Date() })
+  // Release unique identifiers on the source first, then give them to the target. Its personal
+  // data is copied to the target below, so nothing personal stays on the soft-deleted row
+  // (a later anonymize of the target must not miss a copy; litar M-3).
+  await tx.update(schema.contacts).set({ name: null, email: null, notes: null, tags: [], phoneE164: null, igId: null, psid: null, visitorId: null, deletedAt: new Date(), updatedAt: new Date() })
     .where(eq(schema.contacts.id, source.id))
   const earliest = (a: Date | null, b: Date | null) => (a && b ? (a < b ? a : b) : a ?? b)
   await tx.update(schema.contacts).set({
@@ -88,6 +90,13 @@ export async function anonymizeContact(tx: AppTx, workspaceId: string, contactId
   if (!c || c.deletedAt) throw new ContactOpError(404, 'Kontak tidak ditemukan')
   if (c.anonymizedAt) throw new ContactOpError(409, 'Kontak ini sudah dianonimkan')
   const now = new Date()
+  // Raw provider payloads (webhook_events, no RLS) hold the same identifiers and message text.
+  // Redact them for this workspace instead of deleting: the external id stays for idempotency.
+  const ids = [c.phoneE164?.replace(/^\+/, ''), c.psid, c.igId].filter((v): v is string => !!v && v.length >= 6)
+  for (const v of ids) {
+    await tx.update(schema.webhookEvents).set({ payload: sql`'{"redacted":true}'::jsonb` })
+      .where(and(eq(schema.webhookEvents.workspaceId, workspaceId), sql`${schema.webhookEvents.payload}::text like ${'%' + v.replace(/[%_\\]/g, '\\$&') + '%'}`))
+  }
   await tx.update(schema.contacts).set({
     name: null, phoneE164: null, email: null, igId: null, psid: null, visitorId: null, notes: null, tags: [],
     optOutAt: c.optOutAt ?? now, anonymizedAt: now, updatedAt: now

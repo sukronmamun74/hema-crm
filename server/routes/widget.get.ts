@@ -7,7 +7,13 @@ import { z } from 'zod'
 export default defineEventHandler(async (event) => {
   const { key } = await getValidatedQuery(event, z.object({ key: z.string().max(64) }).parse)
   const channel = await loadWebchatChannel({ key })
-  if (!channel) throw createError({ statusCode: 404, statusMessage: 'Chat tidak tersedia' })
+  if (!channel) {
+    // Answer directly: a thrown error would render the Nuxt error page, whose auth
+    // middleware redirects browsers to /login inside the third-party iframe.
+    setResponseStatus(event, 404)
+    setHeaders(event, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
+    return 'Chat tidak tersedia'
+  }
   const nonce = randomBytes(16).toString('base64')
   removeResponseHeader(event, 'X-Frame-Options')
   setHeaders(event, {
@@ -25,7 +31,7 @@ export default defineEventHandler(async (event) => {
     ].join('; ')
   })
   const cfg = JSON.stringify({ key, title: channel.config.title ?? channel.name }).replace(/</g, '\\u003c')
-  return WIDGET_HTML.replaceAll('__NONCE__', nonce).replace('__CONFIG__', cfg)
+  return WIDGET_HTML.replaceAll('__NONCE__', () => nonce).replace('__CONFIG__', () => cfg)
 })
 
 const WIDGET_HTML = /* html */ `<!doctype html>

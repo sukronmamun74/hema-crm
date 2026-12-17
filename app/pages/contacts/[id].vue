@@ -475,6 +475,12 @@ const leadStatus = (s: string) => (s === 'won' ? { label: 'Closing', color: 'suc
             <p class="text-sm text-default">
               {{ activityLabel(a.verb) }}
             </p>
+            <p
+              v-if="a.verb === 'webchat.started' && (a.meta as { claimedPhone?: string } | null)?.claimedPhone"
+              class="text-xs text-warning"
+            >
+              Mengaku nomor {{ fmtPhone((a.meta as { claimedPhone: string }).claimedPhone) }} (belum terverifikasi)
+            </p>
             <p class="text-xs text-muted">
               {{ fmtDateTime(a.at) }} · {{ a.actorName ?? (a.actorType === 'system' ? 'Sistem' : a.actorType === 'contact' ? 'Pelanggan' : '—') }}
             </p>

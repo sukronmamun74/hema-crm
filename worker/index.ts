@@ -19,6 +19,7 @@ import { applySimulatedStatus, deliverOutbound } from '../server/services/outbou
 import { QUEUE, METRICS_REFRESH_MS, getQueue } from '../server/services/queues'
 import type { AiJob, ExportJob, FollowupJob, InboundJob, OutboundJob, SimStatusJob } from '../server/services/queues'
 import { sql } from 'drizzle-orm'
+import { purgeRetention } from '../server/services/retention'
 import { expireExports, runExport } from '../server/services/export'
 import { runAiJob } from '../server/services/ai/jobs'
 
@@ -66,6 +67,7 @@ const workers = [
   new Worker(QUEUE.maintenance, async (job) => {
     if (job.name === 'refresh-metrics') await ctx.db.execute(sql`select refresh_daily_metrics()`)
     if (job.name === 'expire-exports') await expireExports(ctx)
+    if (job.name === 'purge-retention') await purgeRetention(ctx)
   }, { connection: redis.duplicate(), concurrency: 1 }),
   new Worker<ExportJob>(QUEUE.export, job => runExport(ctx, job.data), { connection: redis.duplicate(), concurrency: 1 })
 ]
@@ -74,6 +76,8 @@ const workers = [
 const maintenance = getQueue(redis, QUEUE.maintenance)
 await maintenance.upsertJobScheduler('refresh-metrics', { every: METRICS_REFRESH_MS }, { name: 'refresh-metrics' })
 await maintenance.upsertJobScheduler('expire-exports', { every: 10 * 60_000 }, { name: 'expire-exports' })
+// Daily at 03:17 WIB.
+await maintenance.upsertJobScheduler('purge-retention', { pattern: '17 3 * * *', tz: 'Asia/Jakarta' }, { name: 'purge-retention' })
 
 for (const w of workers) {
   w.on('failed', (job, err) => log.warn({ queue: w.name, jobId: job?.id, attempts: job?.attemptsMade, err: err.message }, 'job failed'))

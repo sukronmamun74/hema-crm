@@ -17,6 +17,9 @@ export const AUTO_DRAFTS_PER_HOUR = 20
 const INTAKES_PER_HOUR = 3
 // Many numbers together: a ceiling for the whole workspace (litar N-1).
 export const WORKSPACE_AI_PER_HOUR = 300
+// Anonymous website visitors can open new chats freely, so they share only part of the
+// workspace ceiling and can never starve WhatsApp/Meta customers (litar M-2).
+export const WEBCHAT_AI_PER_HOUR = Math.floor(WORKSPACE_AI_PER_HOUR * 0.3)
 
 /** Fixed-window counter in Valkey; returns false once the window is used up. */
 export async function withinAiQuota(redis: ServiceCtx['redis'], key: string, limit: number, windowSec = 3600) {
@@ -30,7 +33,9 @@ export async function enqueueAi(ctx: Pick<ServiceCtx, 'redis'>, job: AiJob) {
   const ok = job.kind === 'draft'
     ? await withinAiQuota(ctx.redis, `draft:${job.conversationId}`, AUTO_DRAFTS_PER_HOUR)
     : await withinAiQuota(ctx.redis, `intake:${job.leadId}`, INTAKES_PER_HOUR)
-  if (!ok || !(await withinAiQuota(ctx.redis, `ws:${job.workspaceId}`, WORKSPACE_AI_PER_HOUR))) return false
+  if (!ok) return false
+  if (job.kind === 'draft' && job.channelType === 'webchat' && !(await withinAiQuota(ctx.redis, `webchat:${job.workspaceId}`, WEBCHAT_AI_PER_HOUR))) return false
+  if (!(await withinAiQuota(ctx.redis, `ws:${job.workspaceId}`, WORKSPACE_AI_PER_HOUR))) return false
   const q = getQueue(ctx.redis, QUEUE.ai)
   const jobId = job.kind === 'draft' ? `draft-${job.conversationId}` : `intake-${job.leadId}`
   await q.add(job.kind, job, { jobId, delay: job.kind === 'draft' ? DRAFT_DELAY_MS : INTAKE_DELAY_MS, removeOnComplete: true, removeOnFail: 100, attempts: 1 })

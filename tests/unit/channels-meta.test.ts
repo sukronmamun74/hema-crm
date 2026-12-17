@@ -100,10 +100,20 @@ describe('webchat tokens', () => {
     const { token, visitorId } = wc.issueVisitorToken(CH)
     expect(wc.verifyVisitorToken(token)).toEqual({ visitorId, channelId: CH })
     expect(wc.verifyVisitorToken(token.slice(0, -2) + 'xx')).toBeNull()
-    const [v, , s] = token.split('.')
-    expect(wc.verifyVisitorToken(`${v}.${'0'.repeat(8)}-0000-0000-0000-${'0'.repeat(12)}.${s}`)).toBeNull()
+    const [v, , iat, s] = token.split('.')
+    expect(wc.verifyVisitorToken(`${v}.${'0'.repeat(8)}-0000-0000-0000-${'0'.repeat(12)}.${iat}.${s}`)).toBeNull()
+    // Old 3-part tokens (no issued-at) are no longer accepted.
+    expect(wc.verifyVisitorToken(`${v}.${CH}.${s}`)).toBeNull()
     expect(wc.verifyVisitorToken(undefined)).toBeNull()
     expect(wc.verifyVisitorToken('a'.repeat(300))).toBeNull()
+  })
+
+  it('expires visitor tokens after 30 days', () => {
+    const t0 = Date.parse('2026-01-01T00:00:00Z')
+    const { token } = wc.issueVisitorToken(CH, t0)
+    expect(wc.verifyVisitorToken(token, t0 + 29 * 86_400_000)).not.toBeNull()
+    expect(wc.verifyVisitorToken(token, t0 + 31 * 86_400_000)).toBeNull()
+    expect(wc.verifyVisitorToken(token, t0 - 3_600_000)).toBeNull()
   })
 
   it('builds frame-ancestors from https origins only', () => {

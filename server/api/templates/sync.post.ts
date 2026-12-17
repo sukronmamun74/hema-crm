@@ -8,7 +8,11 @@ export default defineEventHandler(async (event) => {
   const { user } = requireChannelAdmin(event)
   const cfg = useRuntimeConfig()
   const channels = await withWorkspace(user.workspaceId, tx => tx.select().from(schema.channels)
-    .where(and(eq(schema.channels.type, 'whatsapp'), eq(schema.channels.status, 'active'))))
+    .where(and(
+      // channels has no RLS (webhooks resolve the workspace from it): always filter explicitly.
+      eq(schema.channels.workspaceId, user.workspaceId),
+      eq(schema.channels.type, 'whatsapp'), eq(schema.channels.status, 'active')
+    )))
   let synced = 0
   const errors: string[] = []
   for (const ch of channels) {

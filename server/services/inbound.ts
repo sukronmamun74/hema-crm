@@ -168,7 +168,7 @@ export async function ingestMessage(ctx: ServiceCtx, ws: string, channel: Channe
     if (!contact!.optOutAt && !isOptOutMessage(item.text)) {
       // Assist mode: a draft for the CS (FR-INBOX-09); AI mode: an automatic reply (FR-AI-04).
       // Debounced per conversation, so a burst of messages gets one answer.
-      if ((conv.mode === 'assist' || conv.mode === 'ai') && conv.status === 'open' && item.text) ai.push({ kind: 'draft', workspaceId: ws, conversationId: conv.id })
+      if ((conv.mode === 'assist' || conv.mode === 'ai') && conv.status === 'open' && item.text) ai.push({ kind: 'draft', workspaceId: ws, conversationId: conv.id, channelType: channel.type })
       const res = await ensureLead(tx, {
         workspaceId: ws,
         contactId: contact!.id,

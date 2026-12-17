@@ -1,0 +1,93 @@
+# Fase 3.10 — App VPS (split topology). Postgres runs on its own VPS (docker-compose.db.yml)
+# and is reached only over the WireGuard tunnel: app VPS = 10.10.0.1, DB VPS = 10.10.0.2.
+# Usage:  IMAGE_TAG=v1.0.0 docker compose -f docker-compose.app.yml up -d
+# Runbook: docs/ops/vps-split.md
+#
+# Same secret split as docker-compose.prod.yml, but the DB URLs point at 10.10.0.2:
+#   .env.app      NUXT_DATABASE_URL=postgres://hema_app:...@10.10.0.2:5432/hema
+#   .env.migrate  NUXT_DATABASE_OWNER_URL=postgres://hema_owner:...@10.10.0.2:5432/hema
+#   .env.valkey   VALKEY_PASSWORD      .env.tunnel  TUNNEL_TOKEN
+name: hema-crm
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+x-app-env: &app-env
+  env_file: .env.app
+  environment:
+    NODE_ENV: production
+
+services:
+  app:
+    <<: [*hardening, *app-env]
+    image: ghcr.io/sukronmamun74/hema-crm:${IMAGE_TAG:?set IMAGE_TAG}
+    depends_on:
+      valkey: { condition: service_healthy }
+    # edge: cloudflared + egress to Meta/Claude and to 10.10.0.2 via the host's wg0 route.
+    networks: [edge, backend]
+    deploy:
+      resources:
+        limits: { cpus: "3", memory: 2g }
+
+  worker:
+    <<: [*hardening, *app-env]
+    image: ghcr.io/sukronmamun74/hema-crm:${IMAGE_TAG:?set IMAGE_TAG}
+    command: ["node", ".output/worker.mjs"]
+    healthcheck: { disable: true }
+    depends_on:
+      valkey: { condition: service_healthy }
+    networks: [edge, backend]
+    deploy:
+      resources:
+        limits: { cpus: "2", memory: 1g }
+
+  migrate:
+    <<: *hardening
+    image: ghcr.io/sukronmamun74/hema-crm:migrate-${IMAGE_TAG:?set IMAGE_TAG}
+    env_file: .env.migrate
+    networks: [edge]          # needs the route to 10.10.0.2; no other service is reachable
+    profiles: [migrate]
+    restart: "no"
+    tmpfs: ["/tmp", "/home/node"]
+
+  valkey:
+    image: valkey/valkey:8.1.13-alpine
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    env_file: .env.valkey
+    command:
+      - sh
+      - -c
+      - >-
+        exec valkey-server --appendonly yes --requirepass "$$VALKEY_PASSWORD"
+        --maxmemory 512mb --maxmemory-policy noeviction
+        --rename-command FLUSHALL "" --rename-command CONFIG ""
+    volumes:
+      - valkeydata:/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli -a \"$$VALKEY_PASSWORD\" --no-auth-warning ping | grep PONG"]
+      interval: 10s
+      retries: 10
+
+  cloudflared:
+    <<: *hardening
+    image: cloudflare/cloudflared:2026.12.0
+    command: ["tunnel", "--no-autoupdate", "run"]
+    env_file: .env.tunnel
+    depends_on: [app]
+    networks: [edge]
+
+networks:
+  edge: {}
+  backend: { internal: true }
+
+volumes:
+  valkeydata:
