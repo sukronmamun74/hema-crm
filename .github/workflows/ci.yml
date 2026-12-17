@@ -70,6 +70,8 @@ jobs:
         env:
           E2E_DB: '1'
           NUXT_APP_SECRET: ci-only-app-secret-not-a-secret-0000000000000
+          # The production build refuses to build invite/reset links without it (no Host trust).
+          NUXT_SITE_URL: http://localhost:3100
           NUXT_DATABASE_URL: postgres://hema_app:devapp@127.0.0.1:5432/hema
           NUXT_REDIS_URL: redis://:devvalkey@127.0.0.1:6379/0
           NUXT_ENCRYPTION_KEY: Y2ktb25seS1lbmNyeXB0aW9uLWtleS0zMi1ieXRlcyE=

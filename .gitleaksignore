@@ -1,0 +1,6 @@
+# Reviewed false positives (gitleaks fingerprints). Only these exact findings are ignored.
+# ci.yml: CI-only throwaway NUXT_ENCRYPTION_KEY (base64 of "ci-only-encryption-key-32-bytes!")
+cb7b3b7f5eabade28fefec6722b4469bb4d9e17d:.github/workflows/ci.yml:generic-api-key:60
+cb7b3b7f5eabade28fefec6722b4469bb4d9e17d:.github/workflows/ci.yml:generic-api-key:70
+# auth.spec.ts: password typed by an e2e test against a throwaway CI database
+cb7b3b7f5eabade28fefec6722b4469bb4d9e17d:tests/e2e/auth.spec.ts:generic-api-key:74
