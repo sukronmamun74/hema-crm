@@ -14,6 +14,7 @@ import { costUsd } from './pricing'
 import { RESPONDER_AUTO_VERSION, RESPONDER_VERSION, responderAutoSystem, responderSystem } from './prompts'
 import type { BetaContentBlockParam, BetaMessageParam, BetaTool, BetaToolResultBlockParam } from '@anthropic-ai/sdk/resources/beta/messages/messages'
 import { createOutboundMessage, enqueueOutbound } from '../outbound'
+import { queuePush } from '../push'
 import { canSendFreeText } from '../window'
 import { BOOKING_TOOLS, bookingSystemAddon, loadBookingContext, newBookingState, runBookingTool } from './booking-tools'
 
@@ -74,6 +75,7 @@ export async function draftReply(ctx: ServiceCtx, input: { workspaceId: string, 
   if ('skip' in prep) {
     if ('handedOff' in prep && prep.handedOff) {
       await publish(ctx.redis, { type: 'conversation.updated', workspaceId: input.workspaceId, conversationId: prep.handedOff.id, assigneeId: prep.handedOff.assigneeId })
+      await queuePush(ctx, { workspaceId: input.workspaceId, kind: 'handoff', conversationId: prep.handedOff.id }).catch(() => {})
     }
     return { status: prep.skip ?? 'skipped' }
   }
@@ -399,9 +401,13 @@ async function autoReply(ctx: ServiceCtx, input: { workspaceId: string, conv: Co
     await enqueueOutbound(ctx, input.workspaceId, outcome.messageId)
     await publish(ctx.redis, { type: 'message.created', workspaceId: input.workspaceId, conversationId: input.conv.id, assigneeId: outcome.assigneeId, messageId: outcome.messageId })
   }
-  if (outcome.handoff) await publish(ctx.redis, { type: 'conversation.updated', workspaceId: input.workspaceId, conversationId: input.conv.id, assigneeId: outcome.assigneeId })
+  if (outcome.handoff) {
+    await publish(ctx.redis, { type: 'conversation.updated', workspaceId: input.workspaceId, conversationId: input.conv.id, assigneeId: outcome.assigneeId })
+    await queuePush(ctx, { workspaceId: input.workspaceId, kind: 'handoff', conversationId: input.conv.id }).catch(() => {})
+  }
   await publish(ctx.redis, { type: 'ai.draft', workspaceId: input.workspaceId, conversationId: input.conv.id, assigneeId: outcome.assigneeId })
   for (const bookingId of bState.bookingIds) await publish(ctx.redis, { type: 'booking.updated', workspaceId: input.workspaceId, bookingId })
+  if (bState.bookingIds.length) await queuePush(ctx, { workspaceId: input.workspaceId, kind: 'booking', conversationId: input.conv.id }).catch(() => {})
   return { status, runId: outcome.runId }
 }
 

@@ -1,7 +1,7 @@
 import { Queue } from 'bullmq'
 import type { Redis } from 'ioredis'
 
-export const QUEUE = { inbound: 'inbound', outbound: 'outbound', followup: 'followup', ai: 'ai', maintenance: 'maintenance', export: 'export', webhook: 'webhook', import: 'import' } as const
+export const QUEUE = { inbound: 'inbound', outbound: 'outbound', followup: 'followup', ai: 'ai', maintenance: 'maintenance', export: 'export', webhook: 'webhook', import: 'import', push: 'push' } as const
 export type QueueName = typeof QUEUE[keyof typeof QUEUE]
 
 // Jobs carry only IDs; the worker re-reads current state from the DB (SEC-FUP-1).

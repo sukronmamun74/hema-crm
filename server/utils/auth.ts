@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3'
-import { and, eq, gt, isNull } from 'drizzle-orm'
+import { and, eq, gt, inArray, isNull } from 'drizzle-orm'
 import type { User } from '#auth-utils'
 import type { AppRole, Permission } from '#shared/utils/permissions'
 import { can, requires2fa } from '#shared/utils/permissions'
@@ -125,4 +125,8 @@ export async function revokeAllSessions(userId: string, exceptSid?: string) {
   if (exceptSid && rows.some(r => r.id === exceptSid)) {
     await db.update(schema.sessions).set({ revokedAt: null }).where(eq(schema.sessions.id, exceptSid))
   }
+  // Pushes stop with the sessions (SEC-PUSH-4); the kept session keeps its subscription.
+  const revoked = rows.map(r => r.id).filter(id => id !== exceptSid)
+  const [u] = revoked.length ? await db.select({ workspaceId: schema.users.workspaceId }).from(schema.users).where(eq(schema.users.id, userId)).limit(1) : []
+  if (u) await withWorkspace(u.workspaceId, tx => tx.delete(schema.pushSubscriptions).where(inArray(schema.pushSubscriptions.sessionId, revoked)))
 }

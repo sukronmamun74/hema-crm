@@ -13,6 +13,22 @@ const error = ref('')
 const backupCodes = ref<string[]>([])
 const showCodes = ref(false)
 const regenOpen = ref(false)
+
+const push = usePush()
+const pushBusy = ref(false)
+async function togglePush(on: boolean) {
+  pushBusy.value = true
+  try {
+    if (on) await push.enable()
+    else await push.disable()
+    if (on && push.permission.value === 'denied') toast.add({ title: 'Notifikasi diblokir browser', description: 'Izinkan notifikasi untuk situs ini di pengaturan browser.', color: 'warning' })
+    else toast.add({ title: on && push.enabled.value ? 'Notifikasi aktif di perangkat ini' : 'Notifikasi dimatikan', color: 'success' })
+  } catch (err) {
+    toast.add({ title: errorMessage(err, 'Gagal mengatur notifikasi'), color: 'error' })
+  } finally {
+    pushBusy.value = false
+  }
+}
 const regenCode = ref('')
 
 const mustEnable = computed(() => !!user.value && requires2fa(user.value.role) && !user.value.twoFactorEnabled)
@@ -79,6 +95,34 @@ async function logoutAll() {
       title="Wajib: aktifkan verifikasi dua langkah"
       description="Sebagai owner/admin, akun kamu memegang akses ke seluruh data pelanggan. Aktifkan 2FA untuk mulai memakai aplikasi."
     />
+
+    <UPageCard
+      title="Notifikasi browser"
+      description="Dapat pemberitahuan saat ada chat yang perlu dibalas atau booking baru, walau tab HEMA CRM sedang tidak dibuka. Isi notifikasi tidak memuat nama atau nomor pelanggan."
+      variant="outline"
+    >
+      <p
+        v-if="!push.supported.value"
+        class="text-sm text-muted"
+      >
+        Browser ini belum mendukung notifikasi push.
+      </p>
+      <p
+        v-else-if="!push.configured.value"
+        class="text-sm text-muted"
+      >
+        Notifikasi belum dikonfigurasi di server.
+      </p>
+      <USwitch
+        v-else
+        :model-value="push.enabled.value"
+        :loading="pushBusy"
+        :disabled="pushBusy"
+        label="Aktifkan di perangkat ini"
+        :description="push.permission.value === 'denied' ? 'Diblokir di pengaturan browser.' : 'Berhenti otomatis saat kamu keluar dari akun.'"
+        @update:model-value="togglePush"
+      />
+    </UPageCard>
 
     <UPageCard
       title="Verifikasi dua langkah (2FA)"

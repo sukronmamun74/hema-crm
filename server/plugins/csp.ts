@@ -21,6 +21,9 @@ export default defineNitroPlugin((nitro) => {
       'font-src \'self\' data:',
       `connect-src 'self'${dev ? ' ws: wss:' : ''}`,
       'frame-src https://challenges.cloudflare.com',
+      // Only our own service worker (SEC-PUSH-7).
+      'worker-src \'self\'',
+      'manifest-src \'self\'',
       'frame-ancestors \'none\'',
       'base-uri \'self\'',
       'form-action \'self\'',

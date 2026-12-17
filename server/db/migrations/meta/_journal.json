@@ -148,6 +148,13 @@
       "when": 1797502585385,
       "tag": "0020_tough_electro",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797502889841,
+      "tag": "0021_absurd_leper_queen",
+      "breakpoints": true
     }
   ]
 }

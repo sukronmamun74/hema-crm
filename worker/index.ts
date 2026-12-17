@@ -4,6 +4,8 @@
  * ai (drafts, auto replies, lead scoring), maintenance (metrics refresh), export (CSV/XLSX files).
  * Connects to Postgres as the app role (hema_app) so RLS applies here too (SEC-WH-8).
  */
+import { purgePushSubscriptions, runPush } from '../server/services/push'
+import type { PushJob } from '../server/services/push'
 import { expireImports, runImport } from '../server/services/import'
 import { dispatchWebhooks, purgeWebhookDeliveries } from '../server/services/webhooks'
 import { Worker } from 'bullmq'
@@ -38,6 +40,10 @@ for (const k of ['NUXT_REDIS_URL', 'NUXT_DATABASE_URL', 'NUXT_ENCRYPTION_KEY'] a
 
 configureMonitoring({ dsn: env.NUXT_MONITORING_SENTRY_DSN, environment: env.NUXT_MONITORING_ENVIRONMENT, release: env.NUXT_MONITORING_RELEASE, service: 'worker' })
 
+// VAPID private key lives only in the server and worker env (SEC-PUSH-1).
+const pushConfig = env.NUXT_VAPID_PRIVATE_KEY && env.NUXT_PUBLIC_VAPID_PUBLIC_KEY
+  ? { publicKey: env.NUXT_PUBLIC_VAPID_PUBLIC_KEY, privateKey: env.NUXT_VAPID_PRIVATE_KEY, subject: env.NUXT_VAPID_SUBJECT || 'mailto:admin@example.com' }
+  : null
 // The app's own host is never a valid webhook target (SEC-OWH-2).
 const appHosts = [env.NUXT_SITE_URL ? new URL(env.NUXT_SITE_URL).hostname : ''].filter(Boolean)
 const redis = new Redis(env.NUXT_REDIS_URL!, { maxRetriesPerRequest: null })
@@ -81,6 +87,7 @@ const workers = [
     if (job.name === 'purge-retention') {
       await purgeRetention(ctx)
       await purgeWebhookDeliveries(ctx)
+      await purgePushSubscriptions(ctx)
     }
     // Uptime Kuma push monitor: no ping for a few minutes means the worker or Valkey is down.
     // FR-RPT-14: Analyst Agent summaries, one AI job per workspace.
@@ -88,6 +95,7 @@ const workers = [
     if (job.name === 'heartbeat') await heartbeat(env.NUXT_MONITORING_WORKER_HEARTBEAT_URL)
   }, { connection: redis.duplicate(), concurrency: 1 }),
   new Worker<ExportJob>(QUEUE.export, job => runExport(ctx, job.data), { connection: redis.duplicate(), concurrency: 1 }),
+  new Worker<PushJob>(QUEUE.push, job => runPush(ctx, pushConfig, job.data), { connection: redis.duplicate(), concurrency: 2 }),
   new Worker<ImportJob>(QUEUE.import, job => runImport(ctx, job.data), { connection: redis.duplicate(), concurrency: 1 }),
   // Own queue: slow receivers (10 s timeout) must not hold up maintenance jobs.
   new Worker(QUEUE.webhook, () => dispatchWebhooks(ctx, appHosts), { connection: redis.duplicate(), concurrency: 1 })

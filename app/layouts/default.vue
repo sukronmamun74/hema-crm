@@ -29,6 +29,7 @@ useRealtime((e) => {
 })
 
 async function logout() {
+  await unsubscribeThisBrowser()
   await $fetch('/api/auth/logout', { method: 'POST' }).catch(() => {})
   await clear()
   await navigateTo('/login')

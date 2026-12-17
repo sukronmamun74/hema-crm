@@ -3,6 +3,8 @@ import { and, desc, eq, gt, sql } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import type { AiJob } from './queues'
 import { enqueueAi } from './ai/jobs'
+import { queuePush } from './push'
+import type { PushJob } from './push'
 import { isBusinessOpen } from './hours'
 import { decryptString } from '../utils/crypto'
 import type { AppTx, ServiceCtx } from './context'
@@ -42,7 +44,7 @@ async function openConversation(tx: AppTx, ws: string, contactId: string, channe
 }
 
 type Channel = typeof schema.channels.$inferSelect
-type IngestResult = { events: DomainEvent[], tasks: ScheduledTask[], ai: AiJob[], outbound?: string[] }
+type IngestResult = { events: DomainEvent[], tasks: ScheduledTask[], ai: AiJob[], outbound?: string[], push?: PushJob[] }
 const EMPTY = (): IngestResult => ({ events: [], tasks: [], ai: [] })
 
 function channelToken(ctx: ServiceCtx, channel: Channel) {
@@ -197,7 +199,9 @@ export async function ingestMessage(ctx: ServiceCtx, ws: string, channel: Channe
         events.push({ type: 'message.created', workspaceId: ws, conversationId: conv.id, assigneeId: conv.assigneeId, messageId: notice.id })
       }
     }
-    return { events, tasks, ai, outbound }
+    // A person has to answer: notify them (the AI answers its own conversations).
+    const push: PushJob[] = !aiAnswers && conv.status === 'open' && !isOptOutMessage(item.text) ? [{ workspaceId: ws, kind: 'inbound', conversationId: conv.id }] : []
+    return { events, tasks, ai, outbound, push }
   })
 }
 
@@ -260,6 +264,8 @@ export async function finishIngest(ctx: ServiceCtx, ws: string, result: IngestRe
   if (result.tasks.length) await enqueueFollowups(ctx, ws, result.tasks)
   for (const id of result.outbound ?? []) await enqueueOutbound(ctx, ws, id)
   for (const e of result.events) await publish(ctx.redis, e)
+  // Push is best effort, like realtime events.
+  for (const p of result.push ?? []) await queuePush(ctx, p).catch(() => {})
   if (!ctx.config.ai.apiKey) return
   for (const j of result.ai) {
     // AI is best effort: a queue error must not fail the already-stored message.

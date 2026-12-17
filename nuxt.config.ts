@@ -52,6 +52,8 @@ export default defineNuxtConfig({
     leadForm: { origins: '', workspaceId: '' },
     public: {
       appName: 'HEMA CRM',
+      // Web push (NUXT_PUBLIC_VAPID_PUBLIC_KEY). The private key is server/worker-only (SEC-PUSH-1).
+      vapidPublicKey: '',
       turnstileSiteKey: '',
       // Shown on /privacy and /terms (NUXT_PUBLIC_LEGAL_*). Fill before going live.
       legal: { company: '', address: '', email: '', whatsapp: '' }
