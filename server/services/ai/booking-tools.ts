@@ -1,4 +1,4 @@
-import { and, count, eq, gt, gte, inArray } from 'drizzle-orm'
+import { and, count, eq, gt, gte, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { BetaTool, BetaToolResultBlockParam, BetaToolUseBlock } from '@anthropic-ai/sdk/resources/beta/messages/messages'
 import * as schema from '../../db/schema'
@@ -109,36 +109,42 @@ export async function runBookingTool(ctx: ServiceCtx, run: RunCtx, b: BookingCon
   // Only a slot this run actually offered may be booked (SEC-BKG-11).
   if (!state.offered.has(`${date} ${time}`)) return { result: neutral(block.id, 'Jam itu belum dicek. Panggil check_slot dulu dan tawarkan jam dari hasilnya.') }
 
-  const pre = await inWorkspace(ctx.db, run.workspaceId, async (tx) => {
+  // Checks and create in ONE transaction, serialised per contact and for the daily cap, so two
+  // conversations of the same contact (or parallel runs) cannot pass the limits together (litar L-BKG-1).
+  type Pre = 'conversation' | 'unreachable' | 'has_booking' | 'cap'
+  const out = await inWorkspace(ctx.db, run.workspaceId, async (tx): Promise<{ pre: Pre } | { r: Awaited<ReturnType<typeof createBooking>> }> => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`booking-ai:${run.workspaceId}:${run.conv.contactId}`}, 0))`)
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`booking-ai-cap:${run.workspaceId}`}, 0))`)
     const [conv] = await tx.select({ status: schema.conversations.status, mode: schema.conversations.mode }).from(schema.conversations)
       .where(and(eq(schema.conversations.id, run.conv.id), eq(schema.conversations.workspaceId, run.workspaceId))).limit(1)
-    if (!conv || conv.status !== 'open' || conv.mode !== 'ai') return 'conversation' as const
+    if (!conv || conv.status !== 'open' || conv.mode !== 'ai') return { pre: 'conversation' }
     const [contact] = await tx.select({ phone: schema.contacts.phoneE164, email: schema.contacts.email }).from(schema.contacts)
-      .where(eq(schema.contacts.id, run.conv.contactId)).limit(1)
+      .where(and(eq(schema.contacts.id, run.conv.contactId), eq(schema.contacts.workspaceId, run.workspaceId))).limit(1)
     // An anonymous website visitor cannot be reached to confirm: a person takes it from here.
-    if (!contact?.phone && !contact?.email) return 'unreachable' as const
+    if (!contact?.phone && !contact?.email) return { pre: 'unreachable' }
     const [mine] = await tx.select({ n: count() }).from(schema.bookings).where(and(
       eq(schema.bookings.workspaceId, run.workspaceId), eq(schema.bookings.contactId, run.conv.contactId), eq(schema.bookings.source, 'ai'),
       inArray(schema.bookings.status, [...ACTIVE_STATUSES]), gt(schema.bookings.slotStart, now)))
-    if ((mine?.n ?? 0) >= 1) return 'has_booking' as const
+    if ((mine?.n ?? 0) >= 1) return { pre: 'has_booking' }
     const dayStart = zonedToUtc(localParts(now, b.timeZone).date, '00:00', b.timeZone)
     const [today] = await tx.select({ n: count() }).from(schema.bookings).where(and(
       eq(schema.bookings.workspaceId, run.workspaceId), eq(schema.bookings.source, 'ai'), gte(schema.bookings.createdAt, dayStart)))
-    if ((today?.n ?? 0) >= b.cfg.aiDailyCap) return 'cap' as const
-    return 'ok' as const
+    if ((today?.n ?? 0) >= b.cfg.aiDailyCap) return { pre: 'cap' }
+    return {
+      r: await createBooking(tx, b.settings, {
+        workspaceId: run.workspaceId, contactId: run.conv.contactId, conversationId: run.conv.id, leadId: run.leadId,
+        day: date, time, note: q.data.note, source: 'ai', status: b.cfg.aiStatus, idempotencyKey: `${run.conv.id}:${block.id}`
+      }, now, b.timeZone)
+    }
   })
-  if (pre === 'conversation') return { result: neutral(block.id, 'Percakapan sudah ditangani CS.'), handoff: 'Percakapan diambil alih CS' }
-  if (pre === 'unreachable') return { result: neutral(block.id, 'Booking perlu dikonfirmasi CS. Sampaikan bahwa tim akan menghubungi.'), handoff: `Pelanggan ingin booking ${date} ${time} (perlu kontak untuk konfirmasi)` }
-  if (pre === 'has_booking') return { result: neutral(block.id, 'Pelanggan sudah punya jadwal aktif. CS akan membantu bila ingin mengubah atau menambah.'), handoff: 'Pelanggan sudah punya booking dan ingin booking lagi/mengubah' }
-  if (pre === 'cap') {
+  if ('pre' in out) {
+    if (out.pre === 'conversation') return { result: neutral(block.id, 'Percakapan sudah ditangani CS.'), handoff: 'Percakapan diambil alih CS' }
+    if (out.pre === 'unreachable') return { result: neutral(block.id, 'Booking perlu dikonfirmasi CS. Sampaikan bahwa tim akan menghubungi.'), handoff: `Pelanggan ingin booking ${date} ${time} (perlu kontak untuk konfirmasi)` }
+    if (out.pre === 'has_booking') return { result: neutral(block.id, 'Pelanggan sudah punya jadwal aktif. CS akan membantu bila ingin mengubah atau menambah.'), handoff: 'Pelanggan sudah punya booking dan ingin booking lagi/mengubah' }
     reportMessage('AI booking daily cap reached', 'warning', { alert: 'booking_cap' })
     return { result: neutral(block.id, 'Booking otomatis sedang penuh. Serahkan ke CS.'), handoff: `Pelanggan ingin booking ${date} ${time} (batas booking AI harian tercapai)` }
   }
-
-  const r = await inWorkspace(ctx.db, run.workspaceId, tx => createBooking(tx, b.settings, {
-    workspaceId: run.workspaceId, contactId: run.conv.contactId, conversationId: run.conv.id, leadId: run.leadId,
-    day: date, time, note: q.data.note, source: 'ai', status: b.cfg.aiStatus, idempotencyKey: `${run.conv.id}:${block.id}`
-  }, now, b.timeZone))
+  const r = out.r
   if (!r.ok) {
     const text = r.reason === 'full' || r.reason === 'too_soon' || r.reason === 'past' ? 'Jam itu baru saja tidak tersedia. Cek ulang dengan check_slot dan tawarkan jam lain.' : `Booking gagal: ${SLOT_REJECTION_LABEL[r.reason]}.`
     return { result: neutral(block.id, text) }

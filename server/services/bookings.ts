@@ -131,6 +131,8 @@ export type CreateBookingResult
  * result instead of a second booking. Must run inside a workspace transaction.
  */
 export async function createBooking(tx: AppTx, settings: WorkspaceSettings, input: CreateBookingInput, now = new Date(), timeZone = 'Asia/Jakarta'): Promise<CreateBookingResult> {
+  // Same-key requests are serialised first, so a double submit returns the first booking (litar L-BKG-2).
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`booking-idem:${input.workspaceId}:${input.idempotencyKey}`}, 0))`)
   const [prior] = await tx.select().from(schema.bookings)
     .where(and(eq(schema.bookings.workspaceId, input.workspaceId), eq(schema.bookings.idempotencyKey, input.idempotencyKey))).limit(1)
   if (prior) return { ok: true, booking: prior, existing: true }
@@ -153,17 +155,20 @@ export async function createBooking(tx: AppTx, settings: WorkspaceSettings, inpu
     .where(and(eq(schema.bookings.workspaceId, input.workspaceId), eq(schema.bookings.contactId, input.contactId), eq(schema.bookings.slotStart, slotStart), inArray(schema.bookings.status, [...ACTIVE_STATUSES]))).limit(1)
   if (dup) return { ok: false, reason: 'duplicate' }
 
-  const [booking] = await tx.insert(schema.bookings).values({
+  // Last line of defence: a unique violation becomes "duplicate", never a 500.
+  const inserted = await tx.insert(schema.bookings).values({
     workspaceId: input.workspaceId, contactId: input.contactId, conversationId: input.conversationId ?? null, leadId: input.leadId ?? null,
     slotStart, slotEnd, status: input.status, source: input.source, note: input.note?.trim().slice(0, 200) || null,
     createdBy: input.createdBy ?? null, aiRunId: input.aiRunId ?? null, idempotencyKey: input.idempotencyKey
-  }).returning()
+  }).onConflictDoNothing().returning()
+  const booking = inserted[0]
+  if (!booking) return { ok: false, reason: 'duplicate' }
   await tx.insert(schema.activities).values({
     workspaceId: input.workspaceId, actorType: input.source === 'ai' ? 'ai' : 'user', actorId: input.createdBy ?? null,
-    verb: 'booking.created', objectType: 'booking', objectId: booking!.id,
+    verb: 'booking.created', objectType: 'booking', objectId: booking.id,
     meta: { contactId: input.contactId, slotStart: slotStart.toISOString(), status: input.status, source: input.source }
   })
-  return { ok: true, booking: booking!, existing: false }
+  return { ok: true, booking, existing: false }
 }
 
 /** Human label for a rejection, shown to the CS and (in neutral words) to the AI. */
