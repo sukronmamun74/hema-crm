@@ -92,6 +92,20 @@ Isi basis pengetahuan (harga, layanan, area, FAQ) di menu **AI** — draf yang m
 - **Laporan:** menu *Laporan* (filter tanggal, kanal, CS) + ekspor CSV/Excel (file sekali unduh, hilang setelah 1 jam).
 - **Pisah VPS app & database** (untuk produksi): [docs/ops/vps-split.md](docs/ops/vps-split.md).
 
+### Fase 4: pengamanan & persiapan go-live
+
+- **Kebijakan Privasi & Syarat Layanan:** `/privacy` dan `/terms` (publik). Isi identitas usaha di `.env`:
+  `NUXT_PUBLIC_LEGAL_COMPANY`, `NUXT_PUBLIC_LEGAL_ADDRESS`, `NUXT_PUBLIC_LEGAL_EMAIL`, `NUXT_PUBLIC_LEGAL_WHATSAPP`.
+  Form lead dan widget chat sekarang meminta persetujuan dan mencatat versi kebijakan yang disetujui.
+- **Kode 2FA ulang** saat ekspor data dan anonimisasi kontak; 5 kode salah berturut-turut → sesi dikeluarkan.
+- **Anggaran AI** dipesan per run, jadi beberapa AI yang jalan bersamaan tidak bisa melewati batas bulanan.
+- **Monitoring:** [docs/ops/monitoring.md](docs/ops/monitoring.md) (Uptime Kuma, Beszel, GlitchTip/Sentry, alert backup & anggaran AI).
+- **Uji:** `pnpm load:test` (uji beban, hanya localhost/staging), `pnpm eval:injection` (uji prompt injection ke API asli),
+  [docs/ops/load-test.md](docs/ops/load-test.md).
+- **Operasional:** [runbook insiden](docs/ops/incident-runbook.md), [log uji restore](docs/ops/restore-log.md),
+  `pnpm user:reset-2fa <email>`, `pnpm user:unlock <email>`.
+- **Panduan pengguna (CS & owner):** [docs/panduan-pengguna.md](docs/panduan-pengguna.md).
+
 E2E di build produksi: `pnpm build`, jalankan `pnpm worker:dev`, lalu `E2E_DB=1 pnpm test:e2e`
 (pakai `PW_CHROMIUM_PATH` jika Chromium sudah terpasang di mesin).
 

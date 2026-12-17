@@ -121,18 +121,21 @@ Total menuju production: **± 9–12 minggu**.
 
 ## Fase 4 — Hardening & Go-Live Production (Minggu 10–11)
 
-| # | Tugas | Agent |
-|---|---|---|
-| 4.1 | Pentest internal ASVS L2 + ≥ 30 skenario prompt injection + ZAP baseline | litar |
-| 4.2 | Perbaiki semua temuan Critical/High | sukron |
-| 4.3 | Uji beban: 300 pesan/menit burst, 20 CS concurrent (k6) | sukron |
-| 4.4 | Monitoring: Uptime Kuma, Beszel/Netdata, Sentry alert, alert backup & anggaran AI | litar |
-| 4.5 | Uji restore penuh (RTO ≤ 1 jam) & drill insiden | litar |
-| 4.6 | Kebijakan privasi & syarat layanan dipublikasi; consent di form | Owner + litar |
-| 4.7 | Template WA follow-up diajukan & disetujui Meta | Owner |
-| 4.8 | Dokumentasi pengguna singkat (CS & owner) + pelatihan 1 jam | sukron |
-| 4.9 | Migrasi kontak lama (jika ada) | sukron |
-| 4.10 | Cutover: arahkan iklan CTWA & form ke sistem baru; freeze 48 jam pemantauan ketat | Semua |
+| # | Tugas | Agent | Status |
+|---|---|---|---|
+| 4.0 | Bawaan Fase 2–3: reservasi anggaran AI per run, Turnstile + persetujuan di widget chat, kode 2FA ulang (step-up) untuk ekspor & anonimisasi | sukron + litar | ✅ |
+| 4.1 | Pentest internal ASVS L2 + ≥ 30 skenario prompt injection + ZAP baseline | litar | 🟡 51 skenario injeksi otomatis (CI) + skrip uji langsung `pnpm eval:injection` (belum dijalankan: butuh API key asli). Review keamanan per modul selesai; pentest ASVS/ZAP di staging belum |
+| 4.2 | Perbaiki semua temuan Critical/High | sukron | ✅ (lihat hasil gerbang di bawah) |
+| 4.3 | Uji beban: 300 pesan/menit burst, 20 CS concurrent | sukron | ✅ lokal (build produksi): ack p95 10 ms, 0 error 5xx, 300/300 tersimpan, CS p95 23 ms. Skrip `pnpm load:test`; ulangi di staging |
+| 4.4 | Monitoring: Uptime Kuma, Beszel, Sentry/GlitchTip alert, alert backup & anggaran AI | litar | ✅ konfigurasi (`docker-compose.monitoring.yml`, `docs/ops/monitoring.md`); dipasang & diuji saat go-live |
+| 4.5 | Uji restore penuh (RTO ≤ 1 jam) & drill insiden | litar | 🟡 drill lokal lulus (`docs/ops/restore-log.md`), runbook insiden siap; drill staging dengan backup R2 asli & Postgres 17 belum |
+| 4.6 | Kebijakan privasi & syarat layanan dipublikasi; consent di form | Owner + litar | 🟡 halaman `/privacy` & `/terms` + consent di form & widget selesai; tinggal isi identitas usaha (`NUXT_PUBLIC_LEGAL_*`) & publikasi |
+| 4.7 | Template WA follow-up diajukan & disetujui Meta | Owner | ⬜ tugas owner di Meta Business Manager |
+| 4.8 | Dokumentasi pengguna singkat (CS & owner) + pelatihan 1 jam | sukron | ✅ `docs/panduan-pengguna.md`; pelatihan saat pilot |
+| 4.9 | Migrasi kontak lama (jika ada) | sukron | ⬜ menunggu data dari owner |
+| 4.10 | Cutover: arahkan iklan CTWA & form ke sistem baru; freeze 48 jam pemantauan ketat | Semua | ⬜ saat go-live |
+
+**Hasil gerbang litar Fase 4:** awalnya BLOCK (1 High: filter link AI bisa dilewati dengan TLD tak dikenal, `user@host`, angka lebar penuh, `[.]`; 3 Medium: variasi harga/janji/nomor, brute force kode 2FA ulang, teks kebijakan privasi belum sesuai sistem). Semua diperbaiki bersama 7 Low → review ulang litar sedang berjalan.
 
 **Checklist Go-Live**
 - [ ] Status litar PASS seluruh modul, nol temuan Critical/High terbuka
