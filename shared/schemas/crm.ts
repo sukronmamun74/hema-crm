@@ -125,3 +125,7 @@ export const publicLeadSchema = z.object({
   form: z.string().trim().max(60).optional(),
   turnstileToken: z.string().max(2048).optional()
 }).strict()
+
+export const contactMergeSchema = z.object({ sourceId: z.string().uuid() }).strict()
+// The owner types the word to confirm an irreversible action (FR-CONT-06).
+export const contactAnonymizeSchema = z.object({ confirm: z.literal('HAPUS') }).strict()

@@ -1,7 +1,7 @@
 /**
  * BullMQ worker process (same image as the app, different command).
  * Queues: inbound (webhook items), outbound (sending + simulator statuses), followup (delayed tasks),
- * ai (assist drafts and lead scoring).
+ * ai (drafts, auto replies, lead scoring), maintenance (metrics refresh), export (CSV/XLSX files).
  * Connects to Postgres as the app role (hema_app) so RLS applies here too (SEC-WH-8).
  */
 import { Worker } from 'bullmq'
@@ -16,8 +16,10 @@ import type { ServiceCtx } from '../server/services/context'
 import { runFollowupTask } from '../server/services/followup'
 import { processInboundEvent } from '../server/services/inbound'
 import { applySimulatedStatus, deliverOutbound } from '../server/services/outbound'
-import { QUEUE } from '../server/services/queues'
-import type { AiJob, FollowupJob, InboundJob, OutboundJob, SimStatusJob } from '../server/services/queues'
+import { QUEUE, METRICS_REFRESH_MS, getQueue } from '../server/services/queues'
+import type { AiJob, ExportJob, FollowupJob, InboundJob, OutboundJob, SimStatusJob } from '../server/services/queues'
+import { sql } from 'drizzle-orm'
+import { expireExports, runExport } from '../server/services/export'
 import { runAiJob } from '../server/services/ai/jobs'
 
 const log = pino({ base: { service: 'hema-crm-worker' }, redact: { paths: REDACT_PATHS, censor: '[redacted]' } })
@@ -59,8 +61,19 @@ const workers = [
     return deliverOutbound(ctx, job.data as OutboundJob, last)
   }, { connection: redis.duplicate(), concurrency: 5, limiter: { max: 60, duration: 1000 } }),
   new Worker<FollowupJob>(QUEUE.followup, job => runFollowupTask(ctx, job.data), { connection: redis.duplicate(), concurrency: 2 }),
-  new Worker<AiJob>(QUEUE.ai, job => runAiJob(ctx, job.data), { connection: redis.duplicate(), concurrency: 3 })
+  new Worker<AiJob>(QUEUE.ai, job => runAiJob(ctx, job.data), { connection: redis.duplicate(), concurrency: 3 }),
+  // FR-RPT-15: mv_daily_metrics refresh (owner-run function; the app role can't refresh directly).
+  new Worker(QUEUE.maintenance, async (job) => {
+    if (job.name === 'refresh-metrics') await ctx.db.execute(sql`select refresh_daily_metrics()`)
+    if (job.name === 'expire-exports') await expireExports(ctx)
+  }, { connection: redis.duplicate(), concurrency: 1 }),
+  new Worker<ExportJob>(QUEUE.export, job => runExport(ctx, job.data), { connection: redis.duplicate(), concurrency: 1 })
 ]
+
+// One scheduler entry across all worker replicas (BullMQ upserts by id).
+const maintenance = getQueue(redis, QUEUE.maintenance)
+await maintenance.upsertJobScheduler('refresh-metrics', { every: METRICS_REFRESH_MS }, { name: 'refresh-metrics' })
+await maintenance.upsertJobScheduler('expire-exports', { every: 10 * 60_000 }, { name: 'expire-exports' })
 
 for (const w of workers) {
   w.on('failed', (job, err) => log.warn({ queue: w.name, jobId: job?.id, attempts: job?.attemptsMade, err: err.message }, 'job failed'))

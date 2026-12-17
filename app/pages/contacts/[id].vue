@@ -41,6 +41,41 @@ async function save() {
 }
 const openLead = computed(() => data.value?.leads.find(l => l.status === 'open'))
 const latestConv = computed(() => data.value?.conversations[0])
+// FR-CONT-03: duplicate suggestions and merge (supervisor and above).
+const { data: dupes, refresh: refreshDupes } = useFetch(() => `/api/contacts/${id.value}/duplicates`, {
+  key: `contact-dupes-${id.value}`, lazy: true, default: () => [], immediate: can('contacts:merge')
+})
+const mergeFrom = ref<{ id: string, name: string | null, phoneE164: string | null }>()
+const merging = ref(false)
+async function confirmMerge() {
+  if (!mergeFrom.value) return
+  merging.value = true
+  try {
+    await $fetch(`/api/contacts/${id.value}/merge`, { method: 'POST', body: { sourceId: mergeFrom.value.id } })
+    toast.add({ title: 'Kontak digabung', color: 'success' })
+    mergeFrom.value = undefined
+    await Promise.all([refresh(), refreshDupes()])
+  } catch (err) {
+    toast.add({ title: errorMessage(err), color: 'error' })
+  } finally {
+    merging.value = false
+  }
+}
+
+// FR-CONT-06: owner-only anonymization (UU PDP), confirmed by typing HAPUS.
+const anonOpen = ref(false)
+const anonConfirm = ref('')
+async function anonymize() {
+  try {
+    await $fetch(`/api/contacts/${id.value}/anonymize`, { method: 'POST', body: { confirm: anonConfirm.value } })
+    anonOpen.value = false
+    anonConfirm.value = ''
+    toast.add({ title: 'Data pribadi kontak sudah dihapus', color: 'success' })
+    await refresh()
+  } catch (err) {
+    toast.add({ title: errorMessage(err), color: 'error' })
+  }
+}
 const leadStatus = (s: string) => (s === 'won' ? { label: 'Closing', color: 'success' as const } : s === 'lost' ? { label: 'Gagal', color: 'error' as const } : { label: 'Terbuka', color: 'info' as const })
 </script>
 
@@ -238,6 +273,74 @@ const leadStatus = (s: string) => (s === 'won' ? { label: 'Closing', color: 'suc
               />
             </div>
           </UCard>
+          <UCard
+            v-if="can('contacts:merge') && dupes?.length && !data.contact.anonymizedAt"
+            class="md:col-span-3"
+          >
+            <template #header>
+              <h2 class="font-semibold text-highlighted">
+                Kemungkinan duplikat
+              </h2>
+              <p class="text-sm text-muted">
+                Gabungkan agar riwayat chat, lead, dan follow-up ada di satu kontak.
+              </p>
+            </template>
+            <ul class="divide-y divide-default">
+              <li
+                v-for="d in dupes"
+                :key="d.id"
+                class="flex items-center gap-3 py-2"
+              >
+                <div class="flex-1 min-w-0 text-sm">
+                  <NuxtLink
+                    :to="`/contacts/${d.id}`"
+                    class="font-medium text-highlighted hover:underline"
+                  >{{ contactLabel({ name: d.name, phone: d.phoneE164 }) }}</NuxtLink>
+                  <p class="text-muted truncate">
+                    {{ [d.phoneE164 && fmtPhone(d.phoneE164), d.email, d.igId && 'Instagram', d.psid && 'Messenger', d.visitorId && 'Chat website'].filter(Boolean).join(' · ') }}
+                  </p>
+                </div>
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-merge"
+                  @click="mergeFrom = d"
+                >
+                  Gabungkan ke sini
+                </UButton>
+              </li>
+            </ul>
+          </UCard>
+          <UCard
+            v-if="can('contacts:anonymize')"
+            class="md:col-span-3"
+          >
+            <div class="flex flex-wrap items-center gap-3">
+              <div class="flex-1 min-w-60">
+                <p class="font-semibold text-highlighted">
+                  Hapus data pribadi (UU PDP)
+                </p>
+                <p class="text-sm text-muted">
+                  <template v-if="data.contact.anonymizedAt">
+                    Sudah dianonimkan pada {{ fmtDateTime(data.contact.anonymizedAt) }}.
+                  </template>
+                  <template v-else>
+                    Nama, nomor, email, dan isi pesan diganti "[dihapus]". Angka statistik tetap. Tidak bisa dibatalkan.
+                  </template>
+                </p>
+              </div>
+              <UButton
+                v-if="!data.contact.anonymizedAt"
+                color="error"
+                variant="outline"
+                icon="i-lucide-user-x"
+                @click="anonOpen = true"
+              >
+                Anonimkan kontak
+              </UButton>
+            </div>
+          </UCard>
         </div>
 
         <!-- Percakapan -->
@@ -384,6 +487,65 @@ const leadStatus = (s: string) => (s === 'won' ? { label: 'Closing', color: 'suc
           </li>
         </ol>
       </div>
+      <UModal
+        :open="!!mergeFrom"
+        title="Gabungkan kontak"
+        @update:open="v => !v && (mergeFrom = undefined)"
+      >
+        <template #body>
+          <p class="text-sm">
+            Semua percakapan, lead, dan follow-up milik <strong>{{ mergeFrom && contactLabel({ name: mergeFrom.name, phone: mergeFrom.phoneE164 }) }}</strong>
+            dipindah ke kontak ini, lalu kontak tersebut dihapus. Data kosong di sini diisi dari kontak itu.
+          </p>
+        </template>
+        <template #footer>
+          <div class="flex justify-end gap-2 w-full">
+            <UButton
+              label="Batal"
+              color="neutral"
+              variant="ghost"
+              @click="mergeFrom = undefined"
+            />
+            <UButton
+              label="Gabungkan"
+              icon="i-lucide-merge"
+              :loading="merging"
+              @click="confirmMerge"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <UModal
+        v-model:open="anonOpen"
+        title="Anonimkan kontak?"
+        description="Tindakan ini permanen. Ketik HAPUS untuk melanjutkan."
+      >
+        <template #body>
+          <UInput
+            v-model="anonConfirm"
+            placeholder="HAPUS"
+            class="w-full font-mono"
+            aria-label="Ketik HAPUS"
+          />
+        </template>
+        <template #footer>
+          <div class="flex justify-end gap-2 w-full">
+            <UButton
+              label="Batal"
+              color="neutral"
+              variant="ghost"
+              @click="anonOpen = false"
+            />
+            <UButton
+              label="Anonimkan"
+              color="error"
+              :disabled="anonConfirm !== 'HAPUS'"
+              @click="anonymize"
+            />
+          </div>
+        </template>
+      </UModal>
     </template>
   </UDashboardPanel>
 </template>

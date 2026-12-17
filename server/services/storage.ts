@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { AwsClient } from 'aws4fetch'
 
@@ -53,6 +53,17 @@ export async function getObject(cfg: StorageConfig, key: string): Promise<Buffer
   } catch {
     return null
   }
+}
+
+export async function deleteObject(cfg: StorageConfig, key: string) {
+  if (!MEDIA_KEY_RE.test(key)) return
+  if (cfg.r2) {
+    const aws = new AwsClient({ accessKeyId: cfg.r2.accessKeyId, secretAccessKey: cfg.r2.secretAccessKey, service: 's3', region: 'auto' })
+    const res = await aws.fetch(r2Url(cfg.r2, key), { method: 'DELETE' })
+    if (!res.ok && res.status !== 404) throw new Error(`r2 delete failed: ${res.status}`)
+    return
+  }
+  await rm(localPath(cfg, key), { force: true })
 }
 
 /** Allowed media types, detected from magic bytes, not from the declared MIME (SEC-MEDIA-1). */

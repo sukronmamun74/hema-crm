@@ -131,3 +131,25 @@ export async function downloadUrl(start: string, hosts: RegExp[], token?: string
   }
   throw new GraphError(502, 'too_many_redirects', false)
 }
+
+export interface RemoteTemplate { name: string, language: string, category: string, status: string, body: string }
+
+/** FR-SET-05: approved-status sync. Pages through the WABA's templates (max 10 pages). */
+export async function listTemplates(token: string, v: string, wabaId: string): Promise<RemoteTemplate[]> {
+  if (!GRAPH_ID_RE.test(wabaId)) throw new GraphError(400, 'invalid_id', false)
+  type Page = { data?: { name?: string, language?: string, category?: string, status?: string, components?: { type?: string, text?: string }[] }[], paging?: { cursors?: { after?: string }, next?: string } }
+  const out: RemoteTemplate[] = []
+  let after: string | undefined
+  for (let i = 0; i < 10; i++) {
+    const page = await graph<Page>(token, v, `${wabaId}/message_templates?fields=name,language,category,status,components&limit=100${after ? `&after=${encodeURIComponent(after)}` : ''}`)
+    for (const t of page.data ?? []) {
+      const body = t.components?.find(c => c.type === 'BODY')?.text
+      if (t.name && t.language && body && /^[a-z0-9_]{1,512}$/.test(t.name)) {
+        out.push({ name: t.name, language: t.language.slice(0, 15), category: (t.category ?? 'UTILITY').slice(0, 30), status: t.status ?? 'UNKNOWN', body: body.slice(0, 1024) })
+      }
+    }
+    after = page.paging?.next ? page.paging.cursors?.after : undefined
+    if (!after) break
+  }
+  return out
+}

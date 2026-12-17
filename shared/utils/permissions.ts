@@ -20,6 +20,7 @@ const MATRIX = {
   'leads:edit': ['owner', 'admin', 'supervisor', 'agent'],
   'leads:bulk': ['owner', 'admin', 'supervisor'],
   'contacts:anonymize': ['owner'],
+  'contacts:merge': ['owner', 'admin', 'supervisor'],
   'pipeline:manage': ['owner', 'admin', 'supervisor'],
   'followup_rules:manage': ['owner', 'admin', 'supervisor'],
   'ai:manage': ['owner', 'admin'],
@@ -29,7 +30,8 @@ const MATRIX = {
   'data:export': ['owner', 'admin', 'supervisor'],
   'team:view': ['owner', 'admin'],
   'team:manage': ['owner', 'admin'],
-  'audit:view': ['owner', 'admin']
+  'audit:view': ['owner', 'admin'],
+  'settings:manage': ['owner', 'admin']
 } as const satisfies Record<string, readonly AppRole[]>
 
 export type Permission = keyof typeof MATRIX

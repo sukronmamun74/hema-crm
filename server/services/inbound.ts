@@ -3,6 +3,7 @@ import { and, desc, eq, gt, sql } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import type { AiJob } from './queues'
 import { enqueueAi } from './ai/jobs'
+import { isBusinessOpen } from './hours'
 import { decryptString } from '../utils/crypto'
 import type { AppTx, ServiceCtx } from './context'
 import { inWorkspace } from './context'
@@ -11,7 +12,7 @@ import type { DomainEvent } from './events'
 import { cancelContactFollowups, enqueueFollowups } from './followup'
 import type { ScheduledTask } from './followup'
 import { adsFromReferral, ensureLead } from './leads'
-import { applyStatus } from './outbound'
+import { applyStatus, createOutboundMessage, enqueueOutbound } from './outbound'
 import { normalizePhone } from './phone'
 import { putObject, sniffMime } from './storage'
 import { GraphError, downloadMedia } from './whatsapp/graph'
@@ -41,7 +42,7 @@ async function openConversation(tx: AppTx, ws: string, contactId: string, channe
 }
 
 type Channel = typeof schema.channels.$inferSelect
-type IngestResult = { events: DomainEvent[], tasks: ScheduledTask[], ai: AiJob[] }
+type IngestResult = { events: DomainEvent[], tasks: ScheduledTask[], ai: AiJob[], outbound?: string[] }
 const EMPTY = (): IngestResult => ({ events: [], tasks: [], ai: [] })
 
 function channelToken(ctx: ServiceCtx, channel: Channel) {
@@ -181,7 +182,22 @@ export async function ingestMessage(ctx: ServiceCtx, ws: string, channel: Channe
       }
     }
     events.push({ type: 'message.created', workspaceId: ws, conversationId: conv.id, assigneeId: conv.assigneeId, messageId: msg.id })
-    return { events, tasks, ai }
+
+    // FR-SET-02: outside business hours, one polite notice per conversation per 12 hours,
+    // unless the AI is answering this conversation itself.
+    const outbound: string[] = []
+    const aiAnswers = conv.mode === 'ai' && !!ctx.config.ai.apiKey
+    if (!contact!.optOutAt && !isOptOutMessage(item.text) && !aiAnswers && conv.status === 'open') {
+      const [wsRow] = await tx.select({ settings: schema.workspaces.settings, timezone: schema.workspaces.timezone }).from(schema.workspaces).where(eq(schema.workspaces.id, ws)).limit(1)
+      const ooh = wsRow?.settings.outOfHoursReply
+      if (ooh?.enabled && ooh.text && !isBusinessOpen(wsRow!.settings, new Date(), wsRow!.timezone)
+        && await ctx.redis.set(`ooh:${conv.id}`, '1', 'EX', 12 * 3600, 'NX')) {
+        const notice = await createOutboundMessage(tx, { workspaceId: ws, conversationId: conv.id, senderType: 'system', body: ooh.text })
+        outbound.push(notice.id)
+        events.push({ type: 'message.created', workspaceId: ws, conversationId: conv.id, assigneeId: conv.assigneeId, messageId: notice.id })
+      }
+    }
+    return { events, tasks, ai, outbound }
   })
 }
 
@@ -242,6 +258,7 @@ async function handleLeadgen(ctx: ServiceCtx, ws: string, channel: Channel, item
 /** After commit: queue follow-ups, publish realtime events, queue AI (best effort). */
 export async function finishIngest(ctx: ServiceCtx, ws: string, result: IngestResult) {
   if (result.tasks.length) await enqueueFollowups(ctx, ws, result.tasks)
+  for (const id of result.outbound ?? []) await enqueueOutbound(ctx, ws, id)
   for (const e of result.events) await publish(ctx.redis, e)
   if (!ctx.config.ai.apiKey) return
   for (const j of result.ai) {

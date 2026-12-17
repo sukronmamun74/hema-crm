@@ -70,6 +70,10 @@ async function save() {
 // Moving to a lost stage asks for a reason first (FR-LEAD-04).
 const lostFor = ref<string>()
 const lostReason = ref('')
+// Master lists from Settings → Bisnis (FR-SET-06): picked as chips, free text still allowed.
+const { data: wsSettings } = useFetch('/api/settings/workspace', { key: 'workspace-settings', lazy: true })
+const lostReasonOptions = computed(() => wsSettings.value?.lostReasons ?? [])
+const tagSuggestions = computed(() => (wsSettings.value?.tags ?? []).filter(t => !form.tags.includes(t)))
 function changeStage(stageId: string) {
   if (stageId === data.value?.lead.stageId) return
   const stage = props.stages.find(s => s.id === stageId)
@@ -344,6 +348,21 @@ function activityText(a: { verb: string, meta: unknown }) {
               :max="20"
               class="w-full"
             />
+            <div
+              v-if="editable && tagSuggestions.length"
+              class="flex flex-wrap gap-1 mt-1.5"
+            >
+              <UButton
+                v-for="t in tagSuggestions"
+                :key="t"
+                size="xs"
+                color="neutral"
+                variant="soft"
+                icon="i-lucide-plus"
+                :label="t"
+                @click="form.tags = [...form.tags, t]"
+              />
+            </div>
           </UFormField>
           <UButton
             v-if="editable"
@@ -496,6 +515,20 @@ function activityText(a: { verb: string, meta: unknown }) {
     @update:open="v => !v && (lostFor = undefined)"
   >
     <template #body>
+      <div
+        v-if="lostReasonOptions.length"
+        class="flex flex-wrap gap-1.5 mb-3"
+      >
+        <UButton
+          v-for="r in lostReasonOptions"
+          :key="r"
+          size="sm"
+          :color="lostReason === r ? 'primary' : 'neutral'"
+          :variant="lostReason === r ? 'solid' : 'outline'"
+          :label="r"
+          @click="lostReason = r"
+        />
+      </div>
       <UFormField
         label="Alasan"
         required

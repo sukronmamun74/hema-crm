@@ -4,11 +4,26 @@ import { createdAt, deletedAt, id, ROLES, updatedAt } from './_shared'
 
 export const roleEnum = pgEnum('role', ROLES)
 
+/** FR-SET-01..03, 06: business settings kept with the workspace. */
+export interface DayHours { open: string, close: string }
+export interface WorkspaceSettings {
+  /** 0 = Sunday … 6 = Saturday; null = closed that day. Missing = always open. */
+  businessHours?: (DayHours | null)[]
+  /** YYYY-MM-DD in the workspace timezone. */
+  holidays?: string[]
+  outOfHoursReply?: { enabled: boolean, text: string }
+  /** First-response SLA per channel, in minutes. */
+  slaMinutes?: Record<string, number>
+  tags?: string[]
+  lostReasons?: string[]
+}
+
 export const workspaces = pgTable('workspaces', {
   id: id(),
   name: text('name').notNull(),
   timezone: text('timezone').notNull().default('Asia/Jakarta'),
   currency: text('currency').notNull().default('IDR'),
+  settings: jsonb('settings').$type<WorkspaceSettings>().notNull().default({}),
   createdAt: createdAt(),
   updatedAt: updatedAt()
 })

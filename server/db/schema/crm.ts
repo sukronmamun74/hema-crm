@@ -296,3 +296,26 @@ export const followupTasks = pgTable('followup_tasks', {
   index('followup_tasks_ws_due_idx').on(t.workspaceId, t.status, t.dueAt),
   index('followup_tasks_contact_idx').on(t.contactId)
 ])
+
+export const exportStatusEnum = pgEnum('export_status', ['queued', 'running', 'ready', 'failed', 'expired'])
+export const EXPORT_KINDS = ['leads', 'contacts', 'conversations', 'followups', 'ai_runs'] as const
+export const exportKindEnum = pgEnum('export_kind', EXPORT_KINDS)
+
+/** FR-RPT-13: queued CSV/XLSX export; the file is downloadable once, within 1 hour. */
+export const dataExports = pgTable('data_exports', {
+  id: id(),
+  workspaceId: ws(),
+  requestedBy: uuid('requested_by').notNull().references(() => users.id),
+  kind: exportKindEnum('kind').notNull(),
+  format: text('format').$type<'csv' | 'xlsx'>().notNull(),
+  filters: jsonb('filters').$type<{ from?: string, to?: string }>().notNull().default({}),
+  status: exportStatusEnum('status').notNull().default('queued'),
+  fileKey: text('file_key'),
+  rowCount: integer('row_count'),
+  error: text('error'),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  downloadedAt: timestamp('downloaded_at', { withTimezone: true }),
+  createdAt: createdAt()
+}, t => [
+  index('data_exports_ws_created_idx').on(t.workspaceId, t.createdAt)
+])

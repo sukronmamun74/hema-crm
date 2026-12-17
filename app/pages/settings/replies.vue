@@ -36,6 +36,21 @@ async function addTpl() {
     toast.add({ title: errorMessage(err), color: 'error' })
   }
 }
+const syncing = ref(false)
+async function syncTpl() {
+  syncing.value = true
+  try {
+    const r = await $fetch<{ synced: number, errors: string[], skipped: number }>('/api/templates/sync', { method: 'POST' })
+    toast.add(r.errors.length
+      ? { title: `Sebagian gagal: ${r.errors.join('; ')}`, color: 'warning' }
+      : { title: r.synced ? `${r.synced} template disinkronkan dari Meta` : 'Tidak ada kanal WhatsApp asli untuk disinkronkan', color: r.synced ? 'success' : 'neutral' })
+    await refreshTpl()
+  } catch (err) {
+    toast.add({ title: errorMessage(err), color: 'error' })
+  } finally {
+    syncing.value = false
+  }
+}
 async function delTpl(id: string) {
   await $fetch(`/api/templates/${id}`, { method: 'DELETE' }).catch(err => toast.add({ title: errorMessage(err), color: 'error' }))
   await refreshTpl()
@@ -112,9 +127,24 @@ async function delTpl(id: string) {
 
     <UPageCard
       title="Template WhatsApp"
-      description="Wajib untuk menghubungi pelanggan setelah 24 jam. Daftarkan di sini template yang sudah disetujui di WhatsApp Manager (nama & isi harus sama persis)."
+      description="Wajib untuk menghubungi pelanggan setelah 24 jam. Sinkronkan dari Meta agar status persetujuan selalu terbaru, atau daftarkan manual (nama & isi harus sama persis)."
       variant="outline"
     >
+      <div
+        v-if="can('channels:manage')"
+        class="flex justify-end"
+      >
+        <UButton
+          icon="i-lucide-refresh-cw"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          :loading="syncing"
+          @click="syncTpl"
+        >
+          Sinkron dari Meta
+        </UButton>
+      </div>
       <ul
         v-if="templates?.length"
         class="divide-y divide-default"
