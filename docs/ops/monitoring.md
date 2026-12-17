@@ -73,5 +73,5 @@ Tidak ada port yang di-publish: kedua dashboard hanya bisa dicapai lewat tunnel.
 | Health 503 / down | App, DB, atau Valkey mati | `docker compose -f docker-compose.app.yml ps`, lihat log app; runbook `docs/ops/incident-runbook.md` |
 | Worker heartbeat hilang | Worker crash / Valkey penuh | `docker compose ... logs worker --tail 100`; restart worker; cek `INFO memory` Valkey |
 | Backup down / tidak ada ping | Backup gagal | Jalankan manual skrip backup, lihat `/home/deploy/hema-backup.log`; jangan tunda > 24 jam |
-| Budget AI 80% | Pemakaian AI tinggi | Cek Laporan → AI; turunkan mode Full AI ke Asisten bila perlu; naikkan budget di env |
+| Budget AI 80% | Pemakaian AI tinggi | Cek Laporan → AI; ubah chat dari AI otomatis ke AI bantu (draf) bila perlu; naikkan budget di env |
 | Disk > 80% | Log/media/backup lokal menumpuk | `docker system df`, rotasi log, pindahkan media ke R2 |
