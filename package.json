@@ -25,7 +25,9 @@
     "prepare": "simple-git-hooks || true",
     "user:create-owner": "tsx scripts/create-owner.ts",
     "db:seed": "ALLOW_DEV_SEED=1 tsx scripts/seed-dev.ts",
-    "user:unlock": "tsx scripts/unlock-user.ts"
+    "user:unlock": "tsx scripts/unlock-user.ts",
+    "eval:injection": "tsx scripts/eval-injection.ts",
+    "load:test": "node scripts/load-test.mjs"
   },
   "simple-git-hooks": {
     "pre-commit": "pnpm lint && (command -v gitleaks >/dev/null && gitleaks protect --staged --redact || true)"

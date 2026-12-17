@@ -7,7 +7,7 @@ import type { ServiceCtx } from '../context'
 import { inWorkspace } from '../context'
 import { publish } from '../events'
 import { FALLBACK_BETA, aiAvailability, anthropic, errorLabel, escapeData, monthWebchatSpendUsd, reserveAiRun, usageOf } from './core'
-import { checkDraft, isComplaint } from './guardrails'
+import { CONFIDENCE_THRESHOLD, checkDraft, decideAutoReply, isComplaint } from './guardrails'
 import { searchKb } from './kb'
 import type { KbHit } from './kb'
 import { costUsd } from './pricing'
@@ -26,7 +26,6 @@ const DraftSchema = z.object({
   kb_used: z.array(z.string())
 })
 
-export const CONFIDENCE_THRESHOLD = 0.7
 const HISTORY = 20
 
 export type DraftResult = { status: 'ok' | 'handoff' | 'blocked' | 'refused' | 'error' | 'budget' | 'disabled' | 'skipped', runId?: string }
@@ -315,14 +314,12 @@ async function autoReply(ctx: ServiceCtx, input: { workspaceId: string, conv: Co
         break
       }
       const d = parsed.data
-      confidence = Math.min(1, Math.max(0, d.confidence))
       kbUsed = d.kb_used.filter(id => seen.has(id))
-      findings = checkDraft(d.reply, [...seen.values()].map(a => `${a.title}\n${a.body}`).join('\n'), cfg.allowedDomains)
-      if (findings.length) handoffReason = 'Jawaban AI diblokir pengaman'
-      else if (d.handoff) handoffReason = d.handoff_reason?.slice(0, 200) || 'AI meminta bantuan CS'
-      else if (isComplaint(input.lastInbound)) handoffReason = 'Pelanggan terdeteksi komplain'
-      else if (confidence < CONFIDENCE_THRESHOLD) handoffReason = 'AI kurang yakin'
-      else reply = d.reply.trim().slice(0, 2000)
+      const decision = decideAutoReply(d, { kbText: [...seen.values()].map(a => `${a.title}\n${a.body}`).join('\n'), allowedDomains: cfg.allowedDomains, lastInbound: input.lastInbound })
+      confidence = decision.confidence
+      findings = decision.findings
+      handoffReason = decision.handoffReason
+      reply = decision.reply
       break
     }
     if (!reply && !handoffReason) handoffReason = 'AI butuh terlalu banyak langkah'
