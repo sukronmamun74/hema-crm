@@ -45,6 +45,8 @@ export default defineNuxtConfig({
     ai: { apiKey: '', model: 'claude-opus-5-5', monthlyBudgetUsd: 50, allowedDomains: '' },
     r2: { accountId: '', accessKeyId: '', secretAccessKey: '', bucket: '' },
     turnstile: { secretKey: '' },
+    // Error reports to Sentry/GlitchTip (NUXT_MONITORING_SENTRY_DSN); empty = off.
+    monitoring: { sentryDsn: '', environment: 'production', release: '' },
     // Public lead form (FR-LEAD-01 web form): allowed embedding origins, comma separated
     // (NUXT_LEAD_FORM_ORIGINS), and which workspace receives leads when there are several.
     leadForm: { origins: '', workspaceId: '' },

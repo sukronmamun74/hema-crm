@@ -4,6 +4,7 @@ import * as schema from '../../db/schema'
 import type { AiConfig, AppTx, ServiceCtx } from '../context'
 import { inWorkspace } from '../context'
 import { publish } from '../events'
+import { reportMessage } from '../monitoring'
 import type { TokenUsage } from './pricing'
 
 let client: Anthropic | undefined
@@ -90,6 +91,8 @@ export async function warnBudgetOnce(ctx: Pick<ServiceCtx, 'db' | 'redis' | 'con
     meta: { spentUsd: Math.round(spent * 100) / 100, budgetUsd: budget, ratio: Math.round((spent / budget) * 100) / 100 }
   }))
   await publish(ctx.redis, { type: 'ai.budget', workspaceId })
+  // Also an alert in Sentry/GlitchTip, so the owner hears about it outside the app.
+  reportMessage(`AI budget at ${Math.round((spent / budget) * 100)}% of US$${budget} this month`, 'warning', { alert: 'ai_budget' })
   return true
 }
 

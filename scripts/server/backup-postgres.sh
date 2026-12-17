@@ -16,7 +16,15 @@ R2_REMOTE="${R2_REMOTE:-r2:hema-crm-backups/postgres}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT="/tmp/hema-${STAMP}.sql.zst.age"
 
-trap 'rm -f "$OUT"' EXIT
+# Optional BACKUP_HEARTBEAT_URL (Uptime Kuma push URL): a missing ping within ~26 h raises an
+# alert, and a failed run pings status=down at once (roadmap 4.4).
+ping() { [ -n "${BACKUP_HEARTBEAT_URL:-}" ] && curl -fsS -m 10 -o /dev/null "${BACKUP_HEARTBEAT_URL}?status=$1&msg=$2" || true; }
+on_exit() {
+  rc=$?
+  rm -f "$OUT"
+  [ "$rc" -eq 0 ] || ping down backup-failed
+}
+trap on_exit EXIT
 
 cd "$APP_DIR"
 docker compose -f docker-compose.prod.yml exec -T postgres \
@@ -29,3 +37,4 @@ docker compose -f docker-compose.prod.yml exec -T postgres \
 
 rclone copyto "$OUT" "${R2_REMOTE}/hema-${STAMP}.sql.zst.age" --s3-no-check-bucket
 echo "$(date -u +%FT%TZ) backup ok: hema-${STAMP}.sql.zst.age"
+ping up ok

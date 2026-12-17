@@ -22,6 +22,7 @@ import { sql } from 'drizzle-orm'
 import { purgeRetention } from '../server/services/retention'
 import { expireExports, runExport } from '../server/services/export'
 import { runAiJob } from '../server/services/ai/jobs'
+import { configureMonitoring, heartbeat, reportError } from '../server/services/monitoring'
 
 const log = pino({ base: { service: 'hema-crm-worker' }, redact: { paths: REDACT_PATHS, censor: '[redacted]' } })
 const env = process.env
@@ -31,6 +32,8 @@ for (const k of ['NUXT_REDIS_URL', 'NUXT_DATABASE_URL', 'NUXT_ENCRYPTION_KEY'] a
     process.exit(1)
   }
 }
+
+configureMonitoring({ dsn: env.NUXT_MONITORING_SENTRY_DSN, environment: env.NUXT_MONITORING_ENVIRONMENT, release: env.NUXT_MONITORING_RELEASE, service: 'worker' })
 
 const redis = new Redis(env.NUXT_REDIS_URL!, { maxRetriesPerRequest: null })
 const sqlClient = postgres(env.NUXT_DATABASE_URL!, { max: 5, idle_timeout: 30, connect_timeout: 5 })
@@ -68,6 +71,8 @@ const workers = [
     if (job.name === 'refresh-metrics') await ctx.db.execute(sql`select refresh_daily_metrics()`)
     if (job.name === 'expire-exports') await expireExports(ctx)
     if (job.name === 'purge-retention') await purgeRetention(ctx)
+    // Uptime Kuma push monitor: no ping for a few minutes means the worker or Valkey is down.
+    if (job.name === 'heartbeat') await heartbeat(env.NUXT_MONITORING_WORKER_HEARTBEAT_URL)
   }, { connection: redis.duplicate(), concurrency: 1 }),
   new Worker<ExportJob>(QUEUE.export, job => runExport(ctx, job.data), { connection: redis.duplicate(), concurrency: 1 })
 ]
@@ -77,11 +82,19 @@ const maintenance = getQueue(redis, QUEUE.maintenance)
 await maintenance.upsertJobScheduler('refresh-metrics', { every: METRICS_REFRESH_MS }, { name: 'refresh-metrics' })
 await maintenance.upsertJobScheduler('expire-exports', { every: 10 * 60_000 }, { name: 'expire-exports' })
 // Daily at 03:17 WIB.
+await maintenance.upsertJobScheduler('heartbeat', { every: 60_000 }, { name: 'heartbeat', opts: { removeOnComplete: true, removeOnFail: 10 } })
 await maintenance.upsertJobScheduler('purge-retention', { pattern: '17 3 * * *', tz: 'Asia/Jakarta' }, { name: 'purge-retention' })
 
 for (const w of workers) {
-  w.on('failed', (job, err) => log.warn({ queue: w.name, jobId: job?.id, attempts: job?.attemptsMade, err: err.message }, 'job failed'))
-  w.on('error', err => log.error({ queue: w.name, err: err.message }, 'worker error'))
+  w.on('failed', (job, err) => {
+    log.warn({ queue: w.name, jobId: job?.id, attempts: job?.attemptsMade, err: err.message }, 'job failed')
+    // Report only when retries are used up: a transient Meta/API error is not an incident.
+    if (!job || job.attemptsMade >= (job.opts.attempts ?? 1)) reportError(err, { queue: w.name, job: job?.name ?? 'unknown' })
+  })
+  w.on('error', (err) => {
+    log.error({ queue: w.name, err: err.message }, 'worker error')
+    reportError(err, { queue: w.name, kind: 'worker' })
+  })
 }
 log.info({ queues: workers.map(w => w.name), storage: ctx.config.storage.r2 ? 'r2' : 'local', ai: ctx.config.ai.apiKey ? 'on' : 'off' }, 'worker started')
 

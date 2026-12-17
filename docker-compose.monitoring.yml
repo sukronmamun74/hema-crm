@@ -1,0 +1,51 @@
+# Monitoring stack (roadmap 4.4) for the APP VPS. Nothing here publishes a port: the dashboards
+# join the app stack's `edge` network so the existing cloudflared tunnel can reach them by name
+# (kuma.<domain> → http://uptime-kuma:3001, metrics.<domain> → http://beszel:8090), and both
+# hostnames sit behind Cloudflare Access (owner email + one-time PIN). See docs/ops/monitoring.md.
+#
+#   docker compose -f docker-compose.app.yml up -d          # creates hema-crm_edge first
+#   BESZEL_AGENT_KEY=... docker compose -f docker-compose.monitoring.yml up -d
+name: hema-monitoring
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+
+services:
+  uptime-kuma:
+    <<: *hardening
+    image: louislam/uptime-kuma:2
+    volumes: [kuma-data:/app/data]
+    networks: [edge]
+    mem_limit: 256m
+
+  beszel:
+    <<: *hardening
+    image: henrygd/beszel:0.12
+    volumes: [beszel-data:/beszel_data]
+    networks: [edge]
+    extra_hosts: ["host.docker.internal:host-gateway"]   # to reach this VPS's agent
+    mem_limit: 128m
+
+  # Agent for this VPS: host network to read real CPU/RAM/disk/network; the docker socket is
+  # read-only and used only for container stats. ufw must allow 45876 from the docker bridge
+  # only (docs/ops/monitoring.md); host-network services obey ufw, unlike published ports.
+  beszel-agent:
+    <<: *hardening
+    image: henrygd/beszel-agent:0.12
+    network_mode: host
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+    environment:
+      LISTEN: "45876"
+      KEY: ${BESZEL_AGENT_KEY:?copy the public key shown by the Beszel hub when adding a system}
+    mem_limit: 64m
+
+networks:
+  edge:
+    external: true
+    name: hema-crm_edge
+
+volumes:
+  kuma-data:
+  beszel-data:
