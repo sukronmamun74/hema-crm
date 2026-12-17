@@ -2,6 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { BOOKING_TRANSITIONS, bookingUpdateSchema } from '#shared/schemas/booking'
 import { publish } from '../../services/events'
+import { bookingPayload, emitWebhook } from '../../services/webhooks'
 
 // Change a booking's status (SEC-BKG-8/9): scoped like the list, only allowed transitions, logged.
 export default defineEventHandler(async (event) => {
@@ -27,12 +28,13 @@ export default defineEventHandler(async (event) => {
     }
     const [b] = await tx.update(schema.bookings).set({
       status: body.status, ...(body.note !== undefined ? { note: body.note || null } : {}), updatedBy: user.id, updatedAt: new Date()
-    }).where(eq(schema.bookings.id, row.id)).returning({ id: schema.bookings.id, status: schema.bookings.status })
+    }).where(eq(schema.bookings.id, row.id)).returning()
+    if (row.status !== body.status) await emitWebhook(tx, user.workspaceId, 'booking.updated', bookingPayload(b!))
     await tx.insert(schema.activities).values({
       workspaceId: user.workspaceId, actorType: 'user', actorId: user.id, verb: 'booking.updated', objectType: 'booking', objectId: row.id,
       meta: { from: row.status, to: body.status, noteChanged: body.note !== undefined }
     })
-    return b!
+    return { id: b!.id, status: b!.status }
   })
   await publish(useServices().redis, { type: 'booking.updated', workspaceId: user.workspaceId, bookingId: updated.id })
   return updated

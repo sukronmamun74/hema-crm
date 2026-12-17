@@ -3,6 +3,7 @@ import * as schema from '../db/schema'
 import type { BookingSettings, WorkspaceSettings } from '../db/schema'
 import type { AppTx } from './context'
 import { localParts } from './hours'
+import { bookingPayload, emitWebhook } from './webhooks'
 
 /**
  * Booking from chat (Fase 5, FR-AI-04). Pure slot maths plus one atomic create used by both the
@@ -168,6 +169,7 @@ export async function createBooking(tx: AppTx, settings: WorkspaceSettings, inpu
     verb: 'booking.created', objectType: 'booking', objectId: booking.id,
     meta: { contactId: input.contactId, slotStart: slotStart.toISOString(), status: input.status, source: input.source }
   })
+  await emitWebhook(tx, input.workspaceId, 'booking.created', bookingPayload(booking))
   return { ok: true, booking, existing: false }
 }
 

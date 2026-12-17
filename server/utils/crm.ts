@@ -4,6 +4,7 @@ import type { User } from '#auth-utils'
 import type { ScheduledTask } from '../services/followup'
 import { followupJobId, scheduleForStage } from '../services/followup'
 import { QUEUE, getQueue } from '../services/queues'
+import { emitWebhook, leadPayload } from '../services/webhooks'
 
 type LeadRow = typeof schema.leads.$inferSelect
 
@@ -87,6 +88,8 @@ export async function moveLeadStage(tx: Tx, user: User, lead: LeadRow, stageId: 
     workspaceId: lead.workspaceId, actorType: 'user', actorId: user.id, verb: 'lead.stage_changed', objectType: 'lead', objectId: lead.id,
     meta: { from: lead.stageId, to: stage.id, kind: stage.kind, durationMs: now.getTime() - lead.stageEnteredAt.getTime(), ...(lostReason && stage.kind === 'lost' ? { lostReason } : {}) }
   })
+
+  await emitWebhook(tx, lead.workspaceId, 'lead.stage_changed', leadPayload(updated!, { from_stage_id: lead.stageId, lost_reason: stage.kind === 'lost' ? lostReason ?? null : null }))
 
   // Automatic follow-ups belong to the stage that scheduled them.
   const cancelled = await tx.update(schema.followupTasks)

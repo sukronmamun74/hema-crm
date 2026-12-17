@@ -1,3 +1,4 @@
+import { emitWebhook, leadPayload } from '../../services/webhooks'
 import { and, asc, desc, eq, isNull } from 'drizzle-orm'
 import { leadCreateSchema } from '#shared/schemas/crm'
 import { normalizePhone } from '../../services/phone'
@@ -56,6 +57,7 @@ export default defineEventHandler(async (event) => {
       source: { channel: 'manual' }
     }).returning()
     await tx.insert(schema.activities).values({ workspaceId: user.workspaceId, actorType: 'user', actorId: user.id, verb: 'lead.created', objectType: 'lead', objectId: lead!.id, meta: { channel: 'manual', stageId: stage.id } })
+    await emitWebhook(tx, user.workspaceId, 'lead.created', leadPayload(lead!))
     const tasks = await scheduleForStage(tx, lead!)
     return { lead: lead!, tasks }
   })

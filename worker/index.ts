@@ -4,6 +4,7 @@
  * ai (drafts, auto replies, lead scoring), maintenance (metrics refresh), export (CSV/XLSX files).
  * Connects to Postgres as the app role (hema_app) so RLS applies here too (SEC-WH-8).
  */
+import { dispatchWebhooks, purgeWebhookDeliveries } from '../server/services/webhooks'
 import { Worker } from 'bullmq'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { Redis } from 'ioredis'
@@ -36,6 +37,8 @@ for (const k of ['NUXT_REDIS_URL', 'NUXT_DATABASE_URL', 'NUXT_ENCRYPTION_KEY'] a
 
 configureMonitoring({ dsn: env.NUXT_MONITORING_SENTRY_DSN, environment: env.NUXT_MONITORING_ENVIRONMENT, release: env.NUXT_MONITORING_RELEASE, service: 'worker' })
 
+// The app's own host is never a valid webhook target (SEC-OWH-2).
+const appHosts = [env.NUXT_SITE_URL ? new URL(env.NUXT_SITE_URL).hostname : ''].filter(Boolean)
 const redis = new Redis(env.NUXT_REDIS_URL!, { maxRetriesPerRequest: null })
 const sqlClient = postgres(env.NUXT_DATABASE_URL!, { max: 5, idle_timeout: 30, connect_timeout: 5 })
 const ctx: ServiceCtx = {
@@ -71,13 +74,18 @@ const workers = [
   new Worker(QUEUE.maintenance, async (job) => {
     if (job.name === 'refresh-metrics') await ctx.db.execute(sql`select refresh_daily_metrics()`)
     if (job.name === 'expire-exports') await expireExports(ctx)
-    if (job.name === 'purge-retention') await purgeRetention(ctx)
+    if (job.name === 'purge-retention') {
+      await purgeRetention(ctx)
+      await purgeWebhookDeliveries(ctx)
+    }
     // Uptime Kuma push monitor: no ping for a few minutes means the worker or Valkey is down.
     // FR-RPT-14: Analyst Agent summaries, one AI job per workspace.
     if (job.name === 'daily-summary') await queueDailySummaries(ctx)
     if (job.name === 'heartbeat') await heartbeat(env.NUXT_MONITORING_WORKER_HEARTBEAT_URL)
   }, { connection: redis.duplicate(), concurrency: 1 }),
-  new Worker<ExportJob>(QUEUE.export, job => runExport(ctx, job.data), { connection: redis.duplicate(), concurrency: 1 })
+  new Worker<ExportJob>(QUEUE.export, job => runExport(ctx, job.data), { connection: redis.duplicate(), concurrency: 1 }),
+  // Own queue: slow receivers (10 s timeout) must not hold up maintenance jobs.
+  new Worker(QUEUE.webhook, () => dispatchWebhooks(ctx, appHosts), { connection: redis.duplicate(), concurrency: 1 })
 ]
 
 // One scheduler entry across all worker replicas (BullMQ upserts by id).
@@ -87,6 +95,7 @@ await maintenance.upsertJobScheduler('expire-exports', { every: 10 * 60_000 }, {
 // Daily at 03:17 WIB.
 await maintenance.upsertJobScheduler('heartbeat', { every: 60_000 }, { name: 'heartbeat', opts: { removeOnComplete: true, removeOnFail: 10 } })
 await maintenance.upsertJobScheduler('daily-summary', { pattern: '0 7 * * *', tz: 'Asia/Jakarta' }, { name: 'daily-summary' })
+await getQueue(redis, QUEUE.webhook).upsertJobScheduler('dispatch-webhooks', { every: 15_000 }, { name: 'dispatch-webhooks', opts: { removeOnComplete: true, removeOnFail: 50 } })
 await maintenance.upsertJobScheduler('purge-retention', { pattern: '17 3 * * *', tz: 'Asia/Jakarta' }, { name: 'purge-retention' })
 
 for (const w of workers) {

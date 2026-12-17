@@ -36,7 +36,10 @@ const MATRIX = {
   'bookings:view': ['owner', 'admin', 'supervisor', 'agent'],
   'bookings:view_all': ['owner', 'admin', 'supervisor'],
   'bookings:manage': ['owner', 'admin', 'supervisor', 'agent'],
-  'bookings:settings': ['owner', 'admin']
+  'bookings:settings': ['owner', 'admin'],
+  // Fase 5: outbound webhooks (SEC-OWH-1) and contact import (SEC-IMP-1).
+  'webhooks:manage': ['owner', 'admin'],
+  'contacts:import': ['owner', 'admin', 'supervisor']
 } as const satisfies Record<string, readonly AppRole[]>
 
 export type Permission = keyof typeof MATRIX

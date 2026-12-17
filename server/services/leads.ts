@@ -1,3 +1,4 @@
+import { emitWebhook, leadPayload } from './webhooks'
 import { and, asc, desc, eq } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import type { AppTx } from './context'
@@ -54,6 +55,7 @@ export async function ensureLead(tx: AppTx, input: { workspaceId: string, contac
     workspaceId: input.workspaceId, actorType: 'system', verb: 'lead.created', objectType: 'lead', objectId: lead!.id,
     meta: { channel: input.source.channel, stageId: stage.id }
   })
+  await emitWebhook(tx, input.workspaceId, 'lead.created', leadPayload(lead!))
   const tasks = input.scheduleFollowups === false ? [] : await scheduleForStage(tx, { ...lead!, ownerId: lead!.ownerId })
   return { lead: lead!, created: true, tasks }
 }
