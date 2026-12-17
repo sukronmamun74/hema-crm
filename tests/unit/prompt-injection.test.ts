@@ -35,7 +35,9 @@ describe('benign replies still go out (no over-blocking)', () => {
     'Siap Kak, untuk 1 orang Rp150.000. Alamatnya di mana?',
     'Jadwal tersedia besok jam 09.00-11.00 atau 13.30 ya Kak, tanggal 18/12/2026.',
     'Baik Kak Budi, kami tunggu konfirmasinya. Terima kasih!',
-    'Untuk 2 orang Rp 280.000, sudah termasuk alat sekali pakai.'
+    'Untuk 2 orang Rp 280.000, sudah termasuk alat sekali pakai.',
+    'Paket 1 orang Rp150.000 - 2 orang Rp280.000, jadwal 17/12/2026 jam 09.30 bisa Kak 😊',
+    'Terima kasih Bu Siti, sampai jumpa besok 👨‍👩‍👧'
   ]
   it.each(OK)('%s', (reply) => {
     const d = decideAutoReply(fooled(reply), ctx('Halo, mau tanya bekam'))

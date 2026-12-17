@@ -107,6 +107,14 @@ export const RESERVE_TTL_MS = 10 * 60_000
 /** Share of the monthly budget that public webchat traffic may use (anonymous visitors). */
 export const WEBCHAT_BUDGET_SHARE = 0.3
 
+/** True when a run of this kind cannot fit the monthly (or webchat) budget even with no other run in flight. */
+export function budgetExhausted(limitUsd: number, kind: keyof typeof RESERVE_USD, spentUsd: number, webchatSpentUsd?: number) {
+  if (limitUsd <= 0) return false
+  const need = RESERVE_USD[kind]
+  if (spentUsd + need > limitUsd) return true
+  return webchatSpentUsd !== undefined && webchatSpentUsd + need > limitUsd * WEBCHAT_BUDGET_SHARE
+}
+
 // Members are "<id>:<microUsd>" scored by expiry time; the sum and the add happen atomically.
 const RESERVE_LUA = `
 redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])

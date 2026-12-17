@@ -52,7 +52,7 @@ export function scrub(text: string): string {
  */
 function errorValue(err: Error): string {
   const code = (err as { code?: unknown }).code
-  if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return `database error (SQLSTATE ${code})`
+  if (typeof code === 'string' && /^(?=.*\d)[0-9A-Z]{5}$/.test(code)) return `database error (SQLSTATE ${code})`
   if (err.name === 'PostgresError' || /postgres/i.test(err.constructor?.name ?? '')) return 'database error'
   if (err instanceof SyntaxError) return 'syntax error in input'
   return scrub(err.message || '')

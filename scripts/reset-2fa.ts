@@ -1,6 +1,6 @@
 /**
  * Reset a user's 2FA and sign them out everywhere (incident runbook, scenario E).
- * Run on the server with the migrate env:
+ * Run on the server with the app env (NUXT_DATABASE_URL, app role):
  *   pnpm user:reset-2fa owner@bisnis.com
  * The user must set up 2FA again at next sign-in (owner/admin cannot skip it).
  * Uses the app role (DML only) and writes an audit log entry.

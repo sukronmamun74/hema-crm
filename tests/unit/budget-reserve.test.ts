@@ -1,12 +1,28 @@
 import Redis from 'ioredis'
 import { afterAll, describe, expect, it } from 'vitest'
-import { RESERVE_TTL_MS, RESERVE_USD, reserveBudget } from '../../server/services/ai/core'
+import { RESERVE_TTL_MS, RESERVE_USD, WEBCHAT_BUDGET_SHARE, budgetExhausted, reserveBudget } from '../../server/services/ai/core'
 
 // Needs a real Valkey/Redis (the reservation is a Lua script); skipped when none is configured.
 const url = process.env.NUXT_REDIS_URL
 // CI must run this suite against a real Valkey: skipping there would hide a broken budget cap.
 if (!url && process.env.CI) throw new Error('NUXT_REDIS_URL is required in CI for budget-reserve tests')
 const d = url ? describe : describe.skip
+
+describe('budget exhausted vs. temporary contention (litar 4 R-4)', () => {
+  it('hands off when the run cannot fit even alone', () => {
+    expect(budgetExhausted(20, 'auto', 20 - RESERVE_USD.auto / 2)).toBe(true)
+    expect(budgetExhausted(20, 'auto', 20)).toBe(true)
+  })
+  it('does not hand off when the run would fit on its own', () => {
+    expect(budgetExhausted(20, 'auto', 20 - RESERVE_USD.auto * 2)).toBe(false)
+  })
+  it('a tiny webchat share hands off instead of going silent', () => {
+    const limit = 2 // webchat share smaller than one auto reservation
+    expect(limit * WEBCHAT_BUDGET_SHARE).toBeLessThan(RESERVE_USD.auto)
+    expect(budgetExhausted(limit, 'auto', 0, 0)).toBe(true)
+  })
+  it('no budget configured means no cap', () => expect(budgetExhausted(0, 'auto', 999)).toBe(false))
+})
 
 d('AI budget reservation', () => {
   const redis = new Redis(url ?? '', { lazyConnect: true, maxRetriesPerRequest: 1 })

@@ -41,6 +41,8 @@ if (process.env.NUXT_DATABASE_OWNER_URL) {
   await sql.end()
   if (!ch) throw new Error(`no WhatsApp channel with phone_number_id ${phoneNumberId}`)
   if (!ch.simulated) throw new Error(`channel ${phoneNumberId} is a real channel; load-test only against a simulated one`)
+} else if (!allowed.includes(host)) {
+  throw new Error('NUXT_DATABASE_OWNER_URL (of the staging DB) is required for a remote target, to confirm the channel is simulated')
 } else {
   console.warn('NUXT_DATABASE_OWNER_URL not set: cannot confirm the target channel is simulated; make sure it is')
 }
