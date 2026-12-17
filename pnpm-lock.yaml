@@ -46,6 +46,9 @@ importers:
       bullmq:
         specifier: ^6.7.15
         version: 6.7.15(ioredis@6.2.0)
+      csv-parse:
+        specifier: ^6.2.1
+        version: 6.2.1
       csv-stringify:
         specifier: ^6.9.0
         version: 6.9.0
@@ -3206,6 +3209,9 @@ packages:
 
   csstype@3.2.4:
     resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
+
+  csv-parse@6.2.1:
+    resolution: {integrity: sha512-LRLMV+UCyfMokp8Wb411duBf1gaBKJfOfBWU9eHMJ+b+cJYZsNu3AFmjJf3+yPGd59Exz1TsMjaSFyxnYB9+IQ==}
 
   csv-stringify@6.9.0:
     resolution: {integrity: sha512-6b3e29CILFfSQ2nDRuZMRROzQOpPuJ+s8zPB5H7eK5ncXBbFOyVuRLU5Sx/zAUmVri3Ly49GyC8NEme4SVSAbA==}
@@ -9390,6 +9396,8 @@ snapshots:
       postcss-calc: 11.3.0(postcss@8.5.35)
 
   csstype@3.2.4: {}
+
+  csv-parse@6.2.1: {}
 
   csv-stringify@6.9.0: {}
 

@@ -44,6 +44,7 @@
     "@vueuse/nuxt": "^15.1.0",
     "aws4fetch": "^1.0.20",
     "bullmq": "^6.7.15",
+    "csv-parse": "^6.2.1",
     "csv-stringify": "^6.9.0",
     "drizzle-orm": "^0.45.4",
     "exceljs": "^4.4.0",

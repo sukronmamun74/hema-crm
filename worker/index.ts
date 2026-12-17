@@ -4,6 +4,7 @@
  * ai (drafts, auto replies, lead scoring), maintenance (metrics refresh), export (CSV/XLSX files).
  * Connects to Postgres as the app role (hema_app) so RLS applies here too (SEC-WH-8).
  */
+import { expireImports, runImport } from '../server/services/import'
 import { dispatchWebhooks, purgeWebhookDeliveries } from '../server/services/webhooks'
 import { Worker } from 'bullmq'
 import { drizzle } from 'drizzle-orm/postgres-js'
@@ -18,7 +19,7 @@ import { runFollowupTask } from '../server/services/followup'
 import { processInboundEvent } from '../server/services/inbound'
 import { applySimulatedStatus, deliverOutbound } from '../server/services/outbound'
 import { QUEUE, METRICS_REFRESH_MS, getQueue } from '../server/services/queues'
-import type { AiJob, ExportJob, FollowupJob, InboundJob, OutboundJob, SimStatusJob } from '../server/services/queues'
+import type { AiJob, ExportJob, ImportJob, FollowupJob, InboundJob, OutboundJob, SimStatusJob } from '../server/services/queues'
 import { sql } from 'drizzle-orm'
 import { purgeRetention } from '../server/services/retention'
 import { expireExports, runExport } from '../server/services/export'
@@ -73,7 +74,10 @@ const workers = [
   // FR-RPT-15: mv_daily_metrics refresh (owner-run function; the app role can't refresh directly).
   new Worker(QUEUE.maintenance, async (job) => {
     if (job.name === 'refresh-metrics') await ctx.db.execute(sql`select refresh_daily_metrics()`)
-    if (job.name === 'expire-exports') await expireExports(ctx)
+    if (job.name === 'expire-exports') {
+      await expireExports(ctx)
+      await expireImports(ctx)
+    }
     if (job.name === 'purge-retention') {
       await purgeRetention(ctx)
       await purgeWebhookDeliveries(ctx)
@@ -84,6 +88,7 @@ const workers = [
     if (job.name === 'heartbeat') await heartbeat(env.NUXT_MONITORING_WORKER_HEARTBEAT_URL)
   }, { connection: redis.duplicate(), concurrency: 1 }),
   new Worker<ExportJob>(QUEUE.export, job => runExport(ctx, job.data), { connection: redis.duplicate(), concurrency: 1 }),
+  new Worker<ImportJob>(QUEUE.import, job => runImport(ctx, job.data), { connection: redis.duplicate(), concurrency: 1 }),
   // Own queue: slow receivers (10 s timeout) must not hold up maintenance jobs.
   new Worker(QUEUE.webhook, () => dispatchWebhooks(ctx, appHosts), { connection: redis.duplicate(), concurrency: 1 })
 ]

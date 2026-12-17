@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
 
+const { can } = usePermissions()
+
 definePageMeta({ permission: 'leads:view' })
 useSeoMeta({ title: 'Kontak — HEMA CRM' })
 
@@ -52,6 +54,16 @@ const columns: TableColumn<Row>[] = [
             v-if="data"
             :label="String(data.total)"
             variant="subtle"
+          />
+        </template>
+        <template #right>
+          <UButton
+            v-if="can('contacts:import')"
+            to="/contacts/import"
+            label="Import CSV"
+            icon="i-lucide-upload"
+            color="neutral"
+            variant="outline"
           />
         </template>
       </UDashboardNavbar>
