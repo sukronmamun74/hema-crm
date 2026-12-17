@@ -5,9 +5,9 @@ import { deleteObject } from '../../../services/storage'
 // FR-CONT-06 / UU PDP: owner-only, irreversible. Statistics keep their rows.
 export default defineEventHandler(async (event) => {
   const { user } = requirePermission(event, 'contacts:anonymize')
-  if (!user.twoFactorEnabled) throw createError({ statusCode: 403, statusMessage: 'Aktifkan 2FA dulu' })
   const { id } = await getValidatedRouterParams(event, uuidParam.parse)
-  await readValidatedBody(event, contactAnonymizeSchema.parse)
+  const body = await readValidatedBody(event, contactAnonymizeSchema.parse)
+  await requireStepUp(event, user, body.totpCode)
   const result = await withWorkspace(user.workspaceId, async (tx) => {
     await loadContact(tx, user, id)
     try {

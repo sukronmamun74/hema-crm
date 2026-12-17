@@ -6,7 +6,7 @@ import * as schema from '../../db/schema'
 import type { ServiceCtx } from '../context'
 import { inWorkspace } from '../context'
 import { publish } from '../events'
-import { FALLBACK_BETA, aiAvailability, anthropic, errorLabel, escapeData, usageOf } from './core'
+import { FALLBACK_BETA, aiAvailability, anthropic, errorLabel, escapeData, monthWebchatSpendUsd, reserveAiRun, usageOf } from './core'
 import { checkDraft, isComplaint } from './guardrails'
 import { searchKb } from './kb'
 import type { KbHit } from './kb'
@@ -68,7 +68,8 @@ export async function draftReply(ctx: ServiceCtx, input: { workspaceId: string, 
     const [workspace] = await tx.select({ name: schema.workspaces.name }).from(schema.workspaces).where(eq(schema.workspaces.id, input.workspaceId)).limit(1)
     const [lead] = await tx.select({ id: schema.leads.id, title: schema.leads.title, product: schema.leads.product })
       .from(schema.leads).where(and(eq(schema.leads.contactId, contact.id), eq(schema.leads.status, 'open'))).limit(1)
-    return { conv, contact, history, kb, lead, businessName: workspace?.name ?? 'bisnis kami', lastInbound: history.filter(m => m.direction === 'in').at(-1)?.body ?? '' }
+    const webchatSpentUsd = conv.channel === 'webchat' ? await monthWebchatSpendUsd(tx) : undefined
+    return { conv, contact, history, kb, lead, businessName: workspace?.name ?? 'bisnis kami', lastInbound: history.filter(m => m.direction === 'in').at(-1)?.body ?? '', spentUsd: avail.spentUsd, webchatSpentUsd }
   })
   if ('skip' in prep) {
     if ('handedOff' in prep && prep.handedOff) {
@@ -77,6 +78,37 @@ export async function draftReply(ctx: ServiceCtx, input: { workspaceId: string, 
     return { status: prep.skip ?? 'skipped' }
   }
 
+  // Hold budget for this run so concurrent runs cannot overshoot the monthly cap together.
+  const release = await reserveAiRun(ctx, input.workspaceId, prep.conv.mode === 'ai' && !input.force ? 'auto' : 'draft', { spentUsd: prep.spentUsd, webchatSpentUsd: prep.webchatSpentUsd })
+  if (!release) {
+    if (prep.conv.mode === 'ai') await handOffForBudget(ctx, input.workspaceId, prep.conv)
+    return { status: 'budget' }
+  }
+  try {
+    return await composeReply(ctx, input, prep)
+  } finally {
+    await release()
+  }
+}
+
+type DraftInput = { workspaceId: string, conversationId: string, requestedBy?: string | null, force?: boolean }
+type HistoryMsg = Pick<typeof schema.messages.$inferSelect, 'direction' | 'senderType' | 'body' | 'mediaMime' | 'createdAt'>
+type Prep = { conv: Conv, contact: typeof schema.contacts.$inferSelect, history: HistoryMsg[], kb: KbHit[], lead: { id: string, title: string | null, product: string | null } | undefined, businessName: string, lastInbound: string }
+
+/** The budget ran out between the check and the run: a person takes over the AI-mode chat (FR-AI-12). */
+async function handOffForBudget(ctx: ServiceCtx, workspaceId: string, conv: Conv) {
+  await inWorkspace(ctx.db, workspaceId, async (tx) => {
+    await tx.update(schema.conversations).set({ mode: 'human', updatedAt: new Date() }).where(eq(schema.conversations.id, conv.id))
+    await tx.insert(schema.activities).values({
+      workspaceId, actorType: 'ai', verb: 'ai.handoff', objectType: 'conversation', objectId: conv.id,
+      meta: { status: 'budget', reason: conv.channel === 'webchat' ? 'Jatah budget AI untuk chat website habis' : 'Budget AI bulan ini habis' }
+    })
+  })
+  await publish(ctx.redis, { type: 'conversation.updated', workspaceId, conversationId: conv.id, assigneeId: conv.assigneeId })
+}
+
+async function composeReply(ctx: ServiceCtx, input: DraftInput, prep: Prep): Promise<DraftResult> {
+  const cfg = ctx.config.ai
   const { conv, contact, history, kb, lead, businessName, lastInbound } = prep
   const kbBlock = kbXml(kb)
   const convBlock = history.map((m) => {

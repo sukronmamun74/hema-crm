@@ -10,6 +10,8 @@ export default defineEventHandler(async (event) => {
   // Daily ceilings against contact spam and AI budget abuse by session cycling (litar M-2).
   await enforceRateLimit(event, `chat-session:ip-day:${clientIp(event)}`, 30, 86_400)
   const body = await readValidatedBody(event, chatSessionSchema.parse)
+  // Bot check before anything is created (litar M-2r): stops scripted session cycling.
+  if (!await verifyTurnstile(event, body.turnstileToken, WEBCHAT_CHECK)) throw createError({ statusCode: 403, statusMessage: 'Verifikasi gagal, muat ulang lalu coba lagi' })
   const channel = await loadWebchatChannel({ key: body.key })
   if (!channel) throw createError({ statusCode: 404, statusMessage: 'Chat tidak tersedia' })
   await enforceRateLimit(event, `chat-session:channel-day:${channel.id}`, 2000, 86_400)

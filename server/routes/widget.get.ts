@@ -15,13 +15,17 @@ export default defineEventHandler(async (event) => {
     return 'Chat tidak tersedia'
   }
   const nonce = randomBytes(16).toString('base64')
+  // Turnstile (litar M-2r) when a site key is configured; its script and iframe come from Cloudflare.
+  const siteKey = useRuntimeConfig(event).public.turnstileSiteKey
+  const cf = siteKey ? ' https://challenges.cloudflare.com' : ''
   removeResponseHeader(event, 'X-Frame-Options')
   setHeaders(event, {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-store',
     'Content-Security-Policy': [
       'default-src \'none\'',
-      `script-src 'nonce-${nonce}'`,
+      `script-src 'nonce-${nonce}'${cf}`,
+      `frame-src ${cf ? cf.trim() : '\'none\''}`,
       `style-src 'nonce-${nonce}'`,
       'connect-src \'self\'',
       'img-src \'self\' data:',
@@ -30,8 +34,9 @@ export default defineEventHandler(async (event) => {
       'form-action \'none\''
     ].join('; ')
   })
-  const cfg = JSON.stringify({ key, title: channel.config.title ?? channel.name }).replace(/</g, '\\u003c')
-  return WIDGET_HTML.replaceAll('__NONCE__', () => nonce).replace('__CONFIG__', () => cfg)
+  const cfg = JSON.stringify({ key, title: channel.config.title ?? channel.name, siteKey: siteKey || null }).replace(/</g, '\\u003c')
+  const tsScript = siteKey ? `<script nonce="${nonce}" src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=hemaTsReady" async defer></script>` : ''
+  return WIDGET_HTML.replaceAll('__NONCE__', () => nonce).replace('__CONFIG__', () => cfg).replace('__TURNSTILE__', () => tsScript)
 })
 
 const WIDGET_HTML = /* html */ `<!doctype html>
@@ -66,6 +71,7 @@ button:disabled{opacity:.5;cursor:default}
   <label>Nama<input id="name" autocomplete="name" maxlength="80" required></label>
   <label>No. WhatsApp (opsional)<input id="phone" inputmode="tel" autocomplete="tel" maxlength="32"></label>
   <p>Dengan mulai chat, kamu setuju pesanmu disimpan untuk keperluan layanan.</p>
+  <div id="ts"></div>
   <div class="err" id="err" role="alert"></div>
   <button id="go" type="button">Mulai chat</button>
 </section>
@@ -77,7 +83,10 @@ button:disabled{opacity:.5;cursor:default}
   const cfg = __CONFIG__
   const $ = id => document.getElementById(id)
   const store = 'hema-chat:' + cfg.key
-  let token = null, greeting = '', last = null, timer = null
+  let token = null, greeting = '', last = null, timer = null, tsToken = null, tsId = null
+  window.hemaTsReady = () => {
+    tsId = window.turnstile.render('#ts', { sitekey: cfg.siteKey, action: 'webchat', callback: t => { tsToken = t }, 'expired-callback': () => { tsToken = null }, 'error-callback': () => { tsToken = null } })
+  }
   try { const s = JSON.parse(localStorage.getItem(store) || 'null'); if (s && s.token) { token = s.token; greeting = s.greeting || '' } } catch {}
   $('title').textContent = cfg.title
   const fmt = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })
@@ -107,11 +116,13 @@ button:disabled{opacity:.5;cursor:default}
     if (on) { $('list').textContent = ''; seen.clear(); last = null; if (greeting) bubble(greeting, false); clearTimeout(timer); poll() }
   }
   $('go').onclick = async () => {
-    $('err').textContent = ''; $('go').disabled = true
+    $('err').textContent = ''
+    if (cfg.siteKey && !tsToken) { $('err').textContent = 'Tunggu verifikasi keamanan selesai.'; return }
+    $('go').disabled = true
     try {
-      const r = await api('session', { method: 'POST', body: JSON.stringify({ key: cfg.key, name: $('name').value, phone: $('phone').value || undefined }) })
+      const r = await api('session', { method: 'POST', body: JSON.stringify({ key: cfg.key, name: $('name').value, phone: $('phone').value || undefined, turnstileToken: tsToken || undefined }) })
       token = r.token; greeting = r.greeting; localStorage.setItem(store, JSON.stringify({ token, greeting })); show()
-    } catch (e) { $('err').textContent = e.message } finally { $('go').disabled = false }
+    } catch (e) { $('err').textContent = e.message; if (tsId !== null) { tsToken = null; window.turnstile.reset(tsId) } } finally { $('go').disabled = false }
   }
   $('composer').onsubmit = async (e) => {
     e.preventDefault(); const text = $('text').value.trim(); if (!text) return
@@ -121,4 +132,4 @@ button:disabled{opacity:.5;cursor:default}
   $('text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('composer').requestSubmit() } }
   show()
 })()
-</script></body></html>`
+</script>__TURNSTILE__</body></html>`

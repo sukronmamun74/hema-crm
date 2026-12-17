@@ -6,7 +6,7 @@ import * as schema from '../../db/schema'
 import type { ServiceCtx } from '../context'
 import { inWorkspace } from '../context'
 import { publish } from '../events'
-import { FALLBACK_BETA, aiAvailability, anthropic, errorLabel, escapeData, usageOf } from './core'
+import { FALLBACK_BETA, aiAvailability, anthropic, errorLabel, escapeData, reserveAiRun, usageOf } from './core'
 import { costUsd } from './pricing'
 import { INTAKE_VERSION, intakeSystem } from './prompts'
 
@@ -43,9 +43,20 @@ export async function scoreLead(ctx: ServiceCtx, input: { workspaceId: string, l
     const form = notes.map(n => n.note).filter((n): n is string => !!n && n.includes('form website'))
     if (!texts.length && !form.length && !lead.title) return { skip: 'skipped' } as const
     const [workspace] = await tx.select({ name: schema.workspaces.name }).from(schema.workspaces).where(eq(schema.workspaces.id, input.workspaceId)).limit(1)
-    return { lead, texts, form, businessName: workspace?.name ?? 'bisnis kami' }
+    return { lead, texts, form, businessName: workspace?.name ?? 'bisnis kami', spentUsd: avail.spentUsd }
   })
   if ('skip' in prep) return { status: prep.skip ?? 'skipped' }
+  const release = await reserveAiRun(ctx, input.workspaceId, 'intake', { spentUsd: prep.spentUsd })
+  if (!release) return { status: 'budget' as const }
+  try {
+    return await runIntake(ctx, input, prep)
+  } finally {
+    await release()
+  }
+}
+
+async function runIntake(ctx: ServiceCtx, input: { workspaceId: string, leadId: string, requestedBy?: string | null }, prep: { lead: typeof schema.leads.$inferSelect, texts: string[], form: string[], businessName: string }) {
+  const cfg = ctx.config.ai
   const { lead, texts, form, businessName } = prep
 
   const source = (lead.source ?? {}) as { channel?: string, referral?: { headline?: string } | null }

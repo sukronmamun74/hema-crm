@@ -65,11 +65,16 @@ describe('settings and report schemas', () => {
   })
   it('requires explicit confirmation for anonymize and distinct ids for merge', () => {
     expect(contactAnonymizeSchema.safeParse({ confirm: 'hapus' }).success).toBe(false)
-    expect(contactAnonymizeSchema.safeParse({ confirm: 'HAPUS' }).success).toBe(true)
+    expect(contactAnonymizeSchema.safeParse({ confirm: 'HAPUS', totpCode: '123456' }).success).toBe(true)
+    // Step-up: a 6-digit 2FA code is required.
+    expect(contactAnonymizeSchema.safeParse({ confirm: 'HAPUS' }).success).toBe(false)
+    expect(contactAnonymizeSchema.safeParse({ confirm: 'HAPUS', totpCode: '12345a' }).success).toBe(false)
     expect(contactMergeSchema.safeParse({ sourceId: 'x' }).success).toBe(false)
   })
   it('rejects unknown export kinds and extra fields', () => {
-    expect(exportCreateSchema.safeParse({ kind: 'users', format: 'csv' }).success).toBe(false)
+    expect(exportCreateSchema.safeParse({ kind: 'leads', format: 'csv', totpCode: '123456' }).success).toBe(true)
+    expect(exportCreateSchema.safeParse({ kind: 'leads', format: 'csv' }).success).toBe(false)
+    expect(exportCreateSchema.safeParse({ kind: 'users', format: 'csv', totpCode: '123456' }).success).toBe(false)
     expect(exportCreateSchema.safeParse({ kind: 'leads', format: 'csv', where: '1=1' }).success).toBe(false)
   })
 })

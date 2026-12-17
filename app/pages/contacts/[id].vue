@@ -65,14 +65,17 @@ async function confirmMerge() {
 // FR-CONT-06: owner-only anonymization (UU PDP), confirmed by typing HAPUS.
 const anonOpen = ref(false)
 const anonConfirm = ref('')
+const anonPin = ref<number[]>([])
 async function anonymize() {
   try {
-    await $fetch(`/api/contacts/${id.value}/anonymize`, { method: 'POST', body: { confirm: anonConfirm.value } })
+    await $fetch(`/api/contacts/${id.value}/anonymize`, { method: 'POST', body: { confirm: anonConfirm.value, totpCode: anonPin.value.join('') } })
     anonOpen.value = false
     anonConfirm.value = ''
+    anonPin.value = []
     toast.add({ title: 'Data pribadi kontak sudah dihapus', color: 'success' })
     await refresh()
   } catch (err) {
+    anonPin.value = []
     toast.add({ title: errorMessage(err), color: 'error' })
   }
 }
@@ -525,15 +528,27 @@ const leadStatus = (s: string) => (s === 'won' ? { label: 'Closing', color: 'suc
       <UModal
         v-model:open="anonOpen"
         title="Anonimkan kontak?"
-        description="Tindakan ini permanen. Ketik HAPUS untuk melanjutkan."
+        description="Tindakan ini permanen. Ketik HAPUS lalu masukkan kode 2FA untuk melanjutkan."
       >
         <template #body>
-          <UInput
-            v-model="anonConfirm"
-            placeholder="HAPUS"
-            class="w-full font-mono"
-            aria-label="Ketik HAPUS"
-          />
+          <div class="space-y-4">
+            <UFormField label="Ketik HAPUS">
+              <UInput
+                v-model="anonConfirm"
+                placeholder="HAPUS"
+                class="w-full font-mono"
+              />
+            </UFormField>
+            <UFormField label="Kode 2FA">
+              <UPinInput
+                v-model="anonPin"
+                :length="6"
+                type="number"
+                otp
+                aria-label="Kode 2FA 6 digit"
+              />
+            </UFormField>
+          </div>
         </template>
         <template #footer>
           <div class="flex justify-end gap-2 w-full">
@@ -546,7 +561,7 @@ const leadStatus = (s: string) => (s === 'won' ? { label: 'Closing', color: 'suc
             <UButton
               label="Anonimkan"
               color="error"
-              :disabled="anonConfirm !== 'HAPUS'"
+              :disabled="anonConfirm !== 'HAPUS' || anonPin.join('').length !== 6"
               @click="anonymize"
             />
           </div>

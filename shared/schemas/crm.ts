@@ -128,4 +128,5 @@ export const publicLeadSchema = z.object({
 
 export const contactMergeSchema = z.object({ sourceId: z.string().uuid() }).strict()
 // The owner types the word to confirm an irreversible action (FR-CONT-06).
-export const contactAnonymizeSchema = z.object({ confirm: z.literal('HAPUS') }).strict()
+export const totpCodeSchema = z.string().regex(/^\d{6}$/, 'Masukkan 6 digit kode 2FA')
+export const contactAnonymizeSchema = z.object({ confirm: z.literal('HAPUS'), totpCode: totpCodeSchema }).strict()

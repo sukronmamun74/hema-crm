@@ -92,3 +92,77 @@ export async function warnBudgetOnce(ctx: Pick<ServiceCtx, 'db' | 'redis' | 'con
   await publish(ctx.redis, { type: 'ai.budget', workspaceId })
   return true
 }
+
+/**
+ * Rough upper-bound cost of one run per kind (USD). Held while a run is in flight so that many
+ * concurrent runs cannot all pass the budget check and overshoot it together.
+ */
+export const RESERVE_USD = { draft: 0.10, auto: 0.40, followup: 0.05, intake: 0.05 } as const
+export type ReserveKind = keyof typeof RESERVE_USD
+/** A reservation is dropped by itself after this long, so a crashed worker cannot hold budget. */
+export const RESERVE_TTL_MS = 10 * 60_000
+/** Share of the monthly budget that public webchat traffic may use (anonymous visitors). */
+export const WEBCHAT_BUDGET_SHARE = 0.3
+
+// Members are "<id>:<microUsd>" scored by expiry time; the sum and the add happen atomically.
+const RESERVE_LUA = `
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
+local sum = 0
+for _, m in ipairs(redis.call('ZRANGE', KEYS[1], 0, -1)) do
+  sum = sum + (tonumber(string.match(m, ':(%d+)$')) or 0)
+end
+local amt = tonumber(ARGV[3])
+if sum + amt > tonumber(ARGV[4]) then return -1 end
+redis.call('ZADD', KEYS[1], ARGV[2], ARGV[5])
+redis.call('PEXPIRE', KEYS[1], ARGV[6])
+return sum + amt`
+
+export function reserveKey(workspaceId: string, scope = 'all') {
+  return `ai:reserved:${workspaceId}:${scope}:${monthStartWib().toISOString().slice(0, 7)}`
+}
+
+/**
+ * Reserve budget for one run. Returns a release function, or null when spent + in-flight
+ * reservations + this run would pass `limitUsd` (the caller then treats it as 'budget').
+ * With no budget configured (≤ 0) nothing is reserved.
+ */
+export async function reserveBudget(redis: ServiceCtx['redis'], key: string, input: { spentUsd: number, limitUsd: number, kind: ReserveKind, now?: number }): Promise<(() => Promise<void>) | null> {
+  if (!(input.limitUsd > 0)) return async () => {}
+  const now = input.now ?? Date.now()
+  const micro = Math.round(RESERVE_USD[input.kind] * 1e6)
+  const headroom = Math.max(0, Math.floor((input.limitUsd - input.spentUsd) * 1e6))
+  const member = `${crypto.randomUUID()}:${micro}`
+  const res = Number(await redis.eval(RESERVE_LUA, 1, key, String(now), String(now + RESERVE_TTL_MS), String(micro), String(headroom), member, String(RESERVE_TTL_MS + 60_000)))
+  if (res < 0) return null
+  let released = false
+  return async () => {
+    if (released) return
+    released = true
+    await redis.zrem(key, member).catch(() => {})
+  }
+}
+
+/** Reserve against the workspace budget (and the webchat share when `webchatSpentUsd` is given). */
+export async function reserveAiRun(ctx: Pick<ServiceCtx, 'redis' | 'config'>, workspaceId: string, kind: ReserveKind, spend: { spentUsd: number, webchatSpentUsd?: number }) {
+  const budget = ctx.config.ai.monthlyBudgetUsd
+  const main = await reserveBudget(ctx.redis, reserveKey(workspaceId), { spentUsd: spend.spentUsd, limitUsd: budget, kind })
+  if (!main) return null
+  if (spend.webchatSpentUsd === undefined || !(budget > 0)) return main
+  const web = await reserveBudget(ctx.redis, reserveKey(workspaceId, 'webchat'), { spentUsd: spend.webchatSpentUsd, limitUsd: budget * WEBCHAT_BUDGET_SHARE, kind })
+  if (!web) {
+    await main()
+    return null
+  }
+  return async () => {
+    await Promise.all([main(), web()])
+  }
+}
+
+/** This month's AI spend on conversations from webchat channels. */
+export async function monthWebchatSpendUsd(tx: AppTx) {
+  const [row] = await tx.select({ usd: sql<string>`coalesce(sum(${schema.aiRuns.costUsd}), 0)` })
+    .from(schema.aiRuns)
+    .innerJoin(schema.conversations, eq(schema.conversations.id, schema.aiRuns.conversationId))
+    .where(and(gte(schema.aiRuns.createdAt, monthStartWib()), eq(schema.conversations.channel, 'webchat')))
+  return Number(row?.usd ?? 0)
+}

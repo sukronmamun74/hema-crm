@@ -3,7 +3,8 @@ import { z } from 'zod'
 export const chatSessionSchema = z.object({
   key: z.string().regex(/^[A-Za-z0-9_-]{20,64}$/),
   name: z.string().trim().min(2, 'Nama minimal 2 huruf').max(80),
-  phone: z.string().trim().max(32).optional()
+  phone: z.string().trim().max(32).optional(),
+  turnstileToken: z.string().max(2048).optional()
 }).strict()
 
 export const chatSendSchema = z.object({

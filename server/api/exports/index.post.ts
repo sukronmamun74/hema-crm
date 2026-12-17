@@ -7,6 +7,7 @@ export default defineEventHandler(async (event) => {
   const { user } = requirePermission(event, 'data:export')
   await enforceRateLimit(event, `export:${user.id}`, 10, 3600)
   const body = await readValidatedBody(event, exportCreateSchema.parse)
+  await requireStepUp(event, user, body.totpCode)
   const [row] = await withWorkspace(user.workspaceId, tx => tx.insert(schema.dataExports).values({
     workspaceId: user.workspaceId, requestedBy: user.id, kind: body.kind, format: body.format,
     filters: { ...(body.from ? { from: body.from } : {}), ...(body.to ? { to: body.to } : {}) }

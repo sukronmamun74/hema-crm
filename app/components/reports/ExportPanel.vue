@@ -13,19 +13,30 @@ const format = ref<'xlsx' | 'csv'>('xlsx')
 const kinds = Object.entries(EXPORT_KIND_LABEL).map(([value, label]) => ({ value, label }))
 const formats = [{ value: 'xlsx', label: 'Excel (.xlsx)' }, { value: 'csv', label: 'CSV' }]
 const busy = ref(false)
+// Step-up: every export asks for a fresh 2FA code (customer data leaves the system).
+const stepOpen = ref(false)
+const pin = ref<number[]>([])
+const code = computed(() => pin.value.join(''))
+function openStepUp() {
+  pin.value = []
+  stepOpen.value = true
+}
 
 async function request() {
+  if (code.value.length !== 6) return
   busy.value = true
   try {
     await $fetch('/api/exports', { method: 'POST', body: {
-      kind: kind.value, format: format.value,
+      kind: kind.value, format: format.value, totpCode: code.value,
       // WIB calendar days → UTC instants; `to` covers the whole last day.
       from: new Date(`${props.from}T00:00:00+07:00`).toISOString(),
       to: new Date(new Date(`${props.to}T00:00:00+07:00`).getTime() + 86_400_000 - 1).toISOString()
     } })
+    stepOpen.value = false
     toast.add({ title: 'Ekspor diproses', description: 'File siap dalam beberapa detik.', color: 'success', icon: 'i-lucide-check' })
     await refresh()
   } catch (e) {
+    pin.value = []
     toast.add({ title: 'Gagal meminta ekspor', description: errorMessage(e), color: 'error' })
   } finally {
     busy.value = false
@@ -83,11 +94,49 @@ function download(e: ExportRow) {
       <UButton
         icon="i-lucide-download"
         :loading="busy"
-        @click="request"
+        @click="openStepUp"
       >
         Buat file
       </UButton>
     </div>
+
+    <UModal
+      v-model:open="stepOpen"
+      title="Konfirmasi dengan 2FA"
+      description="Masukkan kode 6 digit dari aplikasi authenticator untuk membuat file ekspor."
+    >
+      <template #body>
+        <div class="flex justify-center">
+          <UPinInput
+            v-model="pin"
+            :length="6"
+            type="number"
+            otp
+            size="lg"
+            autofocus
+            aria-label="Kode 2FA 6 digit"
+            @complete="request"
+          />
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex justify-end gap-2 w-full">
+          <UButton
+            label="Batal"
+            color="neutral"
+            variant="ghost"
+            @click="stepOpen = false"
+          />
+          <UButton
+            label="Buat file"
+            icon="i-lucide-download"
+            :loading="busy"
+            :disabled="code.length !== 6"
+            @click="request"
+          />
+        </div>
+      </template>
+    </UModal>
 
     <ul
       v-if="data?.length"
