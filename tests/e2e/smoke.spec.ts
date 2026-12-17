@@ -34,3 +34,12 @@ test('anonymous visitors are sent to the login page', async ({ page }) => {
   await expect(page).toHaveURL(/\/login/)
   await expect(page.getByRole('heading', { name: 'Masuk' })).toBeVisible()
 })
+
+test('privacy policy and terms are public', async ({ page }) => {
+  for (const [path, heading] of [['/privacy', 'Kebijakan Privasi'], ['/terms', 'Syarat Layanan']] as const) {
+    const res = await page.goto(path)
+    expect(res?.status()).toBe(200)
+    expect(page.url()).toContain(path)
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
+  }
+})

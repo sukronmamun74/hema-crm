@@ -74,5 +74,18 @@ test('workspace A never sees workspace B users or channels', async ({ playwright
   expect(sync.status()).toBe(200)
   const body = await sync.json() as { errors: string[] }
   expect(JSON.stringify(body)).not.toContain(chanName)
+
+  // litar L-7: another export-capable user cannot take the owner's one-time download.
+  const [ownerExport] = await sql<{ id: string }[]>`insert into data_exports (id, workspace_id, requested_by, kind, format, status, file_key, row_count, expires_at)
+    select ${randomUUID()}, workspace_id, id, 'leads', 'csv', 'ready', ${`exports/e2e-${randomUUID()}.csv`}, 1, now() + interval '1 hour' from users where email = ${OWNER}
+    returning id`
+  expect((await c.get(`/api/exports/${ownerExport!.id}/download`)).status()).toBe(410)
+  const [still] = await sql<{ downloaded_at: Date | null, status: string }[]>`select downloaded_at, status from data_exports where id = ${ownerExport!.id}`
+  expect(still).toEqual({ downloaded_at: null, status: 'ready' })
+  await sql`delete from data_exports where id = ${ownerExport!.id}`
+
+  // Fase 4A step-up: an export needs a fresh 2FA code; the login code cannot be replayed.
+  expect((await c.post('/api/exports', { data: { kind: 'leads', format: 'csv' } })).status()).toBe(400)
+  expect((await c.post('/api/exports', { data: { kind: 'leads', format: 'csv', totpCode: totp() } })).status()).toBe(403)
   await c.dispose()
 })
