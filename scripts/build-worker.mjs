@@ -25,7 +25,7 @@ await build({ ...common, entryPoints: ['worker/index.ts'], outfile: '.output/wor
 await build({
   ...common,
   external: [...common.external, '@node-rs/argon2'],
-  entryPoints: { 'create-owner': 'scripts/create-owner.ts', 'unlock-user': 'scripts/unlock-user.ts', 'reset-2fa': 'scripts/reset-2fa.ts' },
+  entryPoints: { 'create-owner': 'scripts/create-owner.ts', 'unlock-user': 'scripts/unlock-user.ts', 'reset-2fa': 'scripts/reset-2fa.ts', 'migrate': 'scripts/migrate.ts' },
   outdir: '.output/server/cli',
   outExtension: { '.js': '.mjs' }
 })
