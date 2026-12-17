@@ -52,7 +52,7 @@ Saluran: grup WhatsApp/Telegram "HEMA Insiden". Alert otomatis dari Uptime Kuma,
 4. Tambahkan skenario baru ke `tests/fixtures/injection-scenarios.ts` dan perbaiki guardrail sebelum AI otomatis dinyalakan lagi.
 
 ### E. Dugaan kebocoran data / akun diambil alih (SEV-1, libatkan litar)
-1. **Kunci akun terdampak**: di server `docker compose -f docker-compose.prod.yml run --rm app node .output/server/cli/reset-2fa.mjs <email>` (hapus 2FA + cabut semua sesi orang itu; dia wajib pasang 2FA ulang), lalu minta dia ganti password lewat "Lupa password". `unlock-user.mjs <email>` hanya membuka kunci login, bukan reset.
+1. **Kunci akun terdampak**: di server `docker compose -f docker-compose.prod.yml run --rm app node .output/server/cli/reset-2fa.mjs <email> --lock`. Sekaligus: password lama tidak berlaku, 2FA dihapus, semua sesi dicabut. Tanpa `--lock`, penyerang yang tahu password bisa masuk lebih dulu dan memasang 2FA miliknya sendiri. Lalu minta pemilik akun memakai "Lupa password" (pastikan email-nya sendiri tidak ikut dibobol), lalu pasang 2FA ulang. `unlock-user.mjs <email>` hanya membuka kunci login, bukan reset.
    - Cabut sesi satu orang tanpa skrip (jalankan dengan role app):
      ```sql
      UPDATE sessions SET revoked_at = now()

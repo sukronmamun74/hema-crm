@@ -6,6 +6,8 @@ Detail teknis tiap langkah ada di `deploy.md`, `cloudflare.md`, `backup.md`, dan
 > Status saat dokumen ini ditulis: gladi deploy produksi (image produksi, Postgres 17, pemisahan
 > role DB, container read-only, migrasi, worker 9 antrean, pembuatan owner, login + wajib 2FA)
 > **sudah lulus di sandbox**. Belum pernah dijalankan di VPS sungguhan.
+> Review litar konfigurasi deploy: **PASS-WITH-NOTES** (1 Medium: urutan pemulihan akun dibajak, sudah
+> diperbaiki dengan `reset-2fa --lock`; Low: token GHCR, aturan migrasi, guard `create-owner`, sudah didokumentasikan/diperbaiki).
 
 ## 1. Yang harus disiapkan pemilik (tidak bisa dikerjakan agent)
 
@@ -45,8 +47,10 @@ Image produksi dibangun otomatis oleh GitHub Actions **hanya dari branch `main` 
 Semua pekerjaan saat ini ada di branch `feat/infra-foundation`, jadi langkah pertama:
 gabungkan ke `main`, tunggu CI hijau, catat tag image `main-<sha7>`.
 
-Repo publik → image di GHCR bisa dibuat publik (Packages → hema-crm → visibility), atau server login
-dengan token `read:packages`.
+Repo publik → image di GHCR boleh dibuat publik (Packages → hema-crm → visibility) **setelah** job Trivy hijau;
+rahasia tidak pernah masuk image (`.dockerignore` membuang `.env.*`). Kalau tetap privat: buat token GitHub
+yang **hanya** `read:packages`, login di server dengan `docker login ghcr.io -u <user> --password-stdin`
+(tersimpan di `~deploy/.docker/config.json`, chmod 600), dan ganti token setahun sekali.
 
 ## 4. Server (urutan)
 
@@ -91,14 +95,16 @@ dengan token `read:packages`.
 ## 7. Rilis berikutnya & rollback
 
 `deploy.md` §F. Rollback = set `IMAGE_TAG` ke tag sebelumnya lalu `up -d app worker`.
-Migrasi database tidak ikut mundur: sebelum rilis yang mengubah/menghapus kolom, ambil backup dulu
-(`backup.md`) agar bisa dipulihkan bila perlu.
+Migrasi database tidak ikut mundur, jadi aturannya **expand lalu contract**: kolom/tabel baru boleh
+langsung, tetapi kolom lama baru dihapus satu rilis **setelah** kode berhenti memakainya. Selalu ambil
+backup (`backup.md`) sebelum menjalankan migrasi.
 
 ## 8. Perintah admin di server
 
 ```bash
 C="docker compose -f docker-compose.prod.yml run --rm app node .output/server/cli"
-$C/create-owner.mjs            # workspace + owner pertama (sekali)
+$C/create-owner.mjs            # workspace + owner pertama (sekali; menolak jika sudah ada)
 $C/unlock-user.mjs <email>     # buka kunci login setelah salah password berulang
 $C/reset-2fa.mjs <email>       # HP hilang: hapus 2FA + cabut semua sesi orang itu
+$C/reset-2fa.mjs <email> --lock  # akun dibajak: + password lama tidak berlaku (lalu "Lupa password")
 ```

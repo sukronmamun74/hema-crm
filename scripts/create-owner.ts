@@ -66,6 +66,9 @@ async function main() {
   const db = drizzle(client, { schema })
   const rl = createInterface({ input: stdin, output: stdout })
   try {
+    // Once per installation (litar L-DEP-4): a second workspace needs an explicit --force.
+    const [existing] = await db.select({ id: schema.workspaces.id }).from(schema.workspaces).limit(1)
+    if (existing && !process.argv.includes('--force')) throw new Error('Workspace sudah ada. Tambah owner/admin lewat Pengaturan → Tim, atau jalankan ulang dengan --force untuk workspace baru.')
     const workspace = (await rl.question('Nama bisnis/workspace: ')).trim()
     const name = (await rl.question('Nama owner: ')).trim()
     const email = (await rl.question('Email owner: ')).trim().toLowerCase()
