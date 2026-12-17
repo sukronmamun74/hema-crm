@@ -8,7 +8,11 @@ export default defineNitroPlugin(() => {
     production,
     legal: cfg.public.legal,
     turnstileSiteKey: cfg.public.turnstileSiteKey,
-    turnstileSecretKey: cfg.turnstile.secretKey
+    turnstileSecretKey: cfg.turnstile.secretKey,
+    siteUrl: cfg.siteUrl,
+    r2: cfg.r2,
+    aiApiKey: cfg.ai.apiKey,
+    vapidPublicKey: cfg.public.vapidPublicKey
   })
   for (const w of warnings) {
     useLogger().warn({ check: 'startup' }, w)

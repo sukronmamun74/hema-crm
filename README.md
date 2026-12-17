@@ -55,7 +55,8 @@ Buka http://localhost:3000 dan masuk dengan akun demo (password keduanya `Demo-H
 | `cs@hema.test` | Agen CS | Tidak wajib |
 
 Akun demo dan secret di atas **hanya untuk laptop**; skrip seed menolak jalan saat `NODE_ENV=production`.
-Untuk server sungguhan, buat owner pertama dengan `pnpm user:create-owner` (password & 2FA milik kamu sendiri).
+Untuk server sungguhan, buat owner pertama di server dengan
+`docker compose -f docker-compose.prod.yml run --rm app node .output/server/cli/create-owner.mjs` (password & 2FA milik kamu sendiri). Langkah lengkap: [docs/ops/go-live.md](docs/ops/go-live.md).
 
 ### Fase 2: worker, simulasi WhatsApp, dan AI
 
@@ -103,10 +104,10 @@ Isi basis pengetahuan (harga, layanan, area, FAQ) di menu **AI** — draf yang m
 - **Uji:** `pnpm load:test` (uji beban, hanya localhost/staging), `pnpm eval:injection` (uji prompt injection ke API asli),
   [docs/ops/load-test.md](docs/ops/load-test.md).
 - **Operasional:** [runbook insiden](docs/ops/incident-runbook.md), [log uji restore](docs/ops/restore-log.md),
-  `pnpm user:reset-2fa <email>`, `pnpm user:unlock <email>`.
+  `pnpm user:reset-2fa <email>` / `pnpm user:unlock <email>` (lokal); di server: `node .output/server/cli/reset-2fa.mjs <email>` dan `unlock-user.mjs <email>` lewat `docker compose ... run --rm app`.
 - **Panduan pengguna (CS & owner):** [docs/panduan-pengguna.md](docs/panduan-pengguna.md).
 
-E2E di build produksi: `pnpm build`, jalankan `pnpm worker:dev`, lalu `E2E_DB=1 pnpm test:e2e`
+E2E di build produksi: `pnpm build`, jalankan `node .output/worker.mjs` (atau `pnpm worker:dev`), lalu `E2E_DB=1 pnpm test:e2e`
 (pakai `PW_CHROMIUM_PATH` jika Chromium sudah terpasang di mesin).
 
 Perintah lain: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `E2E_DB=1 pnpm test:e2e` (butuh DB yang sudah di-seed).

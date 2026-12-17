@@ -1,10 +1,8 @@
-// Bundles worker/index.ts with all its dependencies into .output/worker.mjs,
-// because the production image ships only .output/ (no node_modules).
+// Bundles worker/index.ts and the admin CLIs with all their dependencies into .output/,
+// because the production image ships only .output/ (no node_modules, no pnpm/tsx).
 import { build } from 'esbuild'
 
-await build({
-  entryPoints: ['worker/index.ts'],
-  outfile: '.output/worker.mjs',
+const common = {
   bundle: true,
   platform: 'node',
   target: 'node22',
@@ -16,4 +14,18 @@ await build({
   // use (exports only write XLSX). Leave it unresolved instead of failing the bundle.
   external: ['@aws-sdk/client-s3'],
   logLevel: 'info'
+}
+
+await build({ ...common, entryPoints: ['worker/index.ts'], outfile: '.output/worker.mjs' })
+
+// Admin CLIs for the server (docs/ops/go-live.md):
+//   docker compose -f docker-compose.prod.yml run --rm app node .output/server/cli/create-owner.mjs
+// They live under .output/server/ so the native argon2 module that Nitro already ships in
+// .output/server/node_modules resolves at runtime (it cannot be bundled).
+await build({
+  ...common,
+  external: [...common.external, '@node-rs/argon2'],
+  entryPoints: { 'create-owner': 'scripts/create-owner.ts', 'unlock-user': 'scripts/unlock-user.ts', 'reset-2fa': 'scripts/reset-2fa.ts' },
+  outdir: '.output/server/cli',
+  outExtension: { '.js': '.mjs' }
 })

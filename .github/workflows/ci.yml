@@ -64,7 +64,9 @@ jobs:
       - name: e2e (auth, RBAC, CSRF, CSP)
         run: |
           pnpm exec playwright install --with-deps chromium
-          pnpm test:e2e
+          # Inbox tests need the queue worker (inbound webhook -> message).
+          node .output/worker.mjs > worker.log 2>&1 &
+          pnpm test:e2e || { echo '--- worker log ---'; tail -50 worker.log; exit 1; }
         env:
           E2E_DB: '1'
           NUXT_APP_SECRET: ci-only-app-secret-not-a-secret-0000000000000

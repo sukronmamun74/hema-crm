@@ -22,7 +22,9 @@ FROM deps AS migrate
 COPY drizzle.config.ts ./
 COPY server/db ./server/db
 USER node
-CMD ["pnpm", "exec", "drizzle-kit", "migrate"]
+# Call drizzle-kit directly: "pnpm exec" makes corepack fetch pnpm at runtime, which fails
+# in production (no internet on the backend network, read-only filesystem).
+CMD ["node", "node_modules/drizzle-kit/bin.cjs", "migrate"]
 
 FROM node:${NODE_VERSION} AS runtime
 ENV NODE_ENV=production PORT=3000 HOST=0.0.0.0 NUXT_TELEMETRY_DISABLED=1

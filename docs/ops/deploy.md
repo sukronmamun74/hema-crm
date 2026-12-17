@@ -44,6 +44,8 @@ docker compose -f docker-compose.prod.yml up -d postgres valkey
 docker compose -f docker-compose.prod.yml --profile migrate run --rm migrate
 docker compose -f docker-compose.prod.yml up -d
 docker compose -f docker-compose.prod.yml ps
+# Owner pertama (interaktif, password tidak tampil di layar):
+docker compose -f docker-compose.prod.yml run --rm app node .output/server/cli/create-owner.mjs
 ```
 
 | File | Dipakai oleh | Isi |

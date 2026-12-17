@@ -20,3 +20,23 @@ describe('startup configuration warnings', () => {
     expect(configWarnings({ production: true, legal, turnstileSiteKey: '', turnstileSecretKey: '' })).toHaveLength(1)
   })
 })
+
+describe('deploy config checks', () => {
+  const legal = { company: 'a', address: 'b', email: 'c', whatsapp: 'd' }
+  const base = { production: true, legal, turnstileSiteKey: 'a', turnstileSecretKey: 'b' }
+  const r2 = { accountId: 'a', accessKeyId: 'b', secretAccessKey: 'c', bucket: 'd' }
+  it('passes a complete production config', () => {
+    expect(configWarnings({ ...base, siteUrl: 'https://crm.hema.id', r2, aiApiKey: 'k', vapidPublicKey: 'v' })).toEqual([])
+  })
+  it('flags http site URL, missing or half R2, empty AI and VAPID keys', () => {
+    const w = configWarnings({ ...base, siteUrl: 'http://crm.hema.id', r2: { ...r2, bucket: '' }, aiApiKey: '', vapidPublicKey: '' })
+    expect(w.join('\n')).toMatch(/NUXT_SITE_URL/)
+    expect(w.join('\n')).toMatch(/half configured/)
+    expect(w.join('\n')).toMatch(/AI_API_KEY/)
+    expect(w.join('\n')).toMatch(/VAPID/)
+    expect(configWarnings({ ...base, r2: { accountId: '', accessKeyId: '', secretAccessKey: '', bucket: '' } }).join()).toMatch(/not configured/)
+  })
+  it('stays quiet about R2 and keys in development', () => {
+    expect(configWarnings({ ...base, production: false, r2: { accountId: '', accessKeyId: '', secretAccessKey: '', bucket: '' }, aiApiKey: '', vapidPublicKey: '', siteUrl: 'http://localhost:3000' })).toEqual([])
+  })
+})
