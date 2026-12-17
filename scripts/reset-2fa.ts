@@ -1,0 +1,42 @@
+/**
+ * Reset a user's 2FA and sign them out everywhere (incident runbook, scenario E).
+ * Run on the server with the migrate env:
+ *   pnpm user:reset-2fa owner@bisnis.com
+ * The user must set up 2FA again at next sign-in (owner/admin cannot skip it).
+ * Uses the app role (DML only) and writes an audit log entry.
+ */
+import { drizzle } from 'drizzle-orm/postgres-js'
+import { and, eq, isNull } from 'drizzle-orm'
+import postgres from 'postgres'
+import * as schema from '../server/db/schema'
+
+async function main() {
+  const email = process.argv[2]?.trim().toLowerCase()
+  const url = process.env.NUXT_DATABASE_URL
+  if (!email) throw new Error('usage: pnpm user:reset-2fa <email>')
+  if (!url) throw new Error('NUXT_DATABASE_URL is required')
+  const client = postgres(url, { max: 1 })
+  const db = drizzle(client, { schema })
+  try {
+    await db.transaction(async (tx) => {
+      const [user] = await tx.update(schema.users)
+        .set({ totpSecretEnc: null, totpPendingEnc: null, totpEnabledAt: null, totpLastTimeStep: null })
+        .where(eq(schema.users.email, email))
+        .returning({ id: schema.users.id, workspaceId: schema.users.workspaceId })
+      if (!user) throw new Error(`no user with email ${email}`)
+      const revoked = await tx.update(schema.sessions)
+        .set({ revokedAt: new Date() })
+        .where(and(eq(schema.sessions.userId, user.id), isNull(schema.sessions.revokedAt)))
+        .returning({ id: schema.sessions.id })
+      await tx.insert(schema.auditLogs).values({ workspaceId: user.workspaceId, userId: user.id, action: 'user.2fa_reset_cli', targetType: 'user', targetId: user.id, meta: { sessionsRevoked: revoked.length } })
+      console.log(`2FA reset for ${email}; ${revoked.length} session(s) revoked`)
+    })
+  } finally {
+    await client.end()
+  }
+}
+
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : err)
+  process.exit(1)
+})

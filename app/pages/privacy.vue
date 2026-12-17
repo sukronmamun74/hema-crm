@@ -11,7 +11,7 @@ const company = legal.company || '[Nama usaha]'
 const email = legal.email || '[email kontak]'
 const whatsapp = legal.whatsapp || '[nomor WhatsApp resmi]'
 const address = legal.address || '[alamat usaha]'
-const updated = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'Asia/Jakarta' }).format(new Date(`${LEGAL_VERSION}T00:00:00+07:00`))
+const updated = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'Asia/Jakarta' }).format(new Date(`${LEGAL_VERSION.slice(0, 10)}T00:00:00+07:00`))
 
 type Section = { title: string, body?: string[], items?: string[] }
 const sections: Section[] = [
@@ -44,7 +44,7 @@ const sections: Section[] = [
   },
   {
     title: '5. Penggunaan AI',
-    body: ['Kami memakai asisten AI (Anthropic) untuk membantu menyusun jawaban dan menilai kebutuhan Anda. AI hanya menjawab dari informasi layanan kami; jawaban yang menyangkut harga di luar daftar, janji, atau keluhan selalu diserahkan ke petugas manusia. Isi percakapan tidak dipakai penyedia AI untuk melatih model mereka.']
+    body: ['Kami memakai asisten AI (Anthropic) untuk membantu menyusun jawaban dan menilai kebutuhan Anda. AI diarahkan hanya menjawab dari informasi layanan kami, dan sistem dirancang untuk menahan jawaban yang menyebut harga di luar daftar, janji, link atau nomor yang tidak resmi, serta menyerahkan keluhan ke petugas manusia. Bila ragu, minta dilayani petugas. Isi percakapan tidak dipakai penyedia AI untuk melatih model mereka.']
   },
   {
     title: '6. Pihak ketiga yang memproses data',
@@ -52,16 +52,18 @@ const sections: Section[] = [
       'Meta Platforms (WhatsApp, Instagram, Messenger) — saluran pesan yang Anda pilih.',
       'Anthropic — pemrosesan AI untuk menyusun jawaban.',
       'Cloudflare — keamanan website, pencegahan bot, dan penyimpanan file terenkripsi.',
-      'Contabo — server tempat database kami berjalan.'
+      'Contabo — server tempat database kami berjalan.',
+      'Layanan pemantauan error (Sentry/GlitchTip) — hanya jenis error teknis yang sudah disensor, tanpa isi chat, nomor, atau email Anda.',
+      'Penyedia email — untuk mengirim email akun dan pemberitahuan ke tim kami.'
     ],
     body: ['Sebagian penyedia memproses data di luar Indonesia. Kami hanya memakai penyedia dengan perlindungan data yang setara atau lebih tinggi dan perjanjian pemrosesan data. Kami tidak menjual data pribadi Anda.']
   },
   {
     title: '7. Berapa lama data disimpan',
     items: [
-      'Data kontak dan riwayat chat: selama diperlukan untuk melayani Anda. Kontak yang tidak berinteraksi lebih dari 2 tahun kami tinjau untuk dihapus atau dianonimkan. Anda bisa meminta penghapusan kapan saja.',
+      'Data kontak dan riwayat chat: selama diperlukan untuk melayani Anda. Kami meninjau kontak yang tidak berinteraksi lebih dari 2 tahun secara berkala (minimal setahun sekali) untuk dihapus atau dianonimkan. Anda bisa meminta penghapusan kapan saja.',
       'Data teknis webhook dari platform pesan: 30–90 hari, lalu dihapus otomatis.',
-      'Cadangan (backup) terenkripsi: 30 hari, lalu terhapus otomatis.',
+      'Cadangan (backup) database terenkripsi: 30 hari, lalu terhapus otomatis. Snapshot server: 7 hari.',
       'Statistik tanpa identitas dapat disimpan lebih lama.'
     ]
   },
@@ -78,11 +80,11 @@ const sections: Section[] = [
   },
   {
     title: '9. Keamanan',
-    body: ['Data dikirim lewat koneksi terenkripsi (HTTPS), akses petugas dibatasi sesuai peran dengan verifikasi dua langkah, data sensitif dan cadangan dienkripsi, dan setiap akses penting dicatat. Bila terjadi kegagalan pelindungan data yang berdampak pada Anda, kami memberi tahu Anda dan otoritas paling lambat 3 x 24 jam sesuai UU PDP.']
+    body: ['Data dikirim lewat koneksi terenkripsi (HTTPS), akses petugas dibatasi sesuai peran, akun pengelola wajib verifikasi dua langkah, data sensitif dan cadangan dienkripsi, dan setiap akses penting dicatat. Bila terjadi kegagalan pelindungan data yang berdampak pada Anda, kami memberi tahu Anda dan otoritas paling lambat 3 x 24 jam sesuai UU PDP.']
   },
   {
     title: '10. Anak-anak',
-    body: ['Layanan kami tidak ditujukan untuk anak di bawah 17 tahun tanpa pendampingan orang tua atau wali.']
+    body: ['Layanan kami tidak ditujukan untuk anak di bawah 18 tahun tanpa pendampingan orang tua atau wali.']
   },
   {
     title: '11. Perubahan kebijakan',

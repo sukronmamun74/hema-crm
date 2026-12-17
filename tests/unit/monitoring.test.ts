@@ -54,4 +54,19 @@ describe('monitoring', () => {
     expect(await heartbeat('https://kuma.example.com/api/push/abc')).toBe(true)
     expect(String((fetchMock.mock.calls[0] as unknown as [URL])[0])).toBe('https://kuma.example.com/api/push/abc?status=up&msg=OK')
   })
+
+  it('sends only the type for errors that quote their input (litar 4 L-7)', () => {
+    let syn = new Error('unset')
+    try {
+      JSON.parse('{"phone":"081234567890","name":"Budi Santoso"')
+    } catch (e) {
+      syn = e as Error
+    }
+    const ev1 = buildEvent('error', { error: syn }) as { exception: { values: { value: string }[] } }
+    expect(ev1.exception.values[0]!.value).toBe('syntax error in input')
+    const pg = Object.assign(new Error('duplicate key value violates unique constraint, Key (email)=(budi@contoh.id)'), { code: '23505' })
+    const ev2 = buildEvent('error', { error: pg }) as { exception: { values: { value: string }[] } }
+    expect(ev2.exception.values[0]!.value).toBe('database error (SQLSTATE 23505)')
+    expect(JSON.stringify(ev2)).not.toContain('budi@')
+  })
 })

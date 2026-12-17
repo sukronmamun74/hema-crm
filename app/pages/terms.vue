@@ -8,7 +8,7 @@ useSeoMeta({ title: 'Syarat Layanan', robots: 'index,follow' })
 const legal = useRuntimeConfig().public.legal
 const company = legal.company || '[Nama usaha]'
 const email = legal.email || '[email kontak]'
-const updated = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'Asia/Jakarta' }).format(new Date(`${LEGAL_VERSION}T00:00:00+07:00`))
+const updated = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'Asia/Jakarta' }).format(new Date(`${LEGAL_VERSION.slice(0, 10)}T00:00:00+07:00`))
 
 const sections: { title: string, items: string[] }[] = [
   {

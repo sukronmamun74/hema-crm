@@ -6,7 +6,7 @@ import * as schema from '../../db/schema'
 import type { ServiceCtx } from '../context'
 import { inWorkspace } from '../context'
 import { publish } from '../events'
-import { FALLBACK_BETA, aiAvailability, anthropic, errorLabel, escapeData, monthWebchatSpendUsd, reserveAiRun, usageOf } from './core'
+import { FALLBACK_BETA, WEBCHAT_BUDGET_SHARE, aiAvailability, anthropic, errorLabel, escapeData, monthWebchatSpendUsd, reserveAiRun, usageOf } from './core'
 import { CONFIDENCE_THRESHOLD, checkDraft, decideAutoReply, isComplaint } from './guardrails'
 import { searchKb } from './kb'
 import type { KbHit } from './kb'
@@ -80,7 +80,11 @@ export async function draftReply(ctx: ServiceCtx, input: { workspaceId: string, 
   // Hold budget for this run so concurrent runs cannot overshoot the monthly cap together.
   const release = await reserveAiRun(ctx, input.workspaceId, prep.conv.mode === 'ai' && !input.force ? 'auto' : 'draft', { spentUsd: prep.spentUsd, webchatSpentUsd: prep.webchatSpentUsd })
   if (!release) {
-    if (prep.conv.mode === 'ai') await handOffForBudget(ctx, input.workspaceId, prep.conv)
+    // Hand the chat to a person only when the month's budget is really spent; a refusal caused by
+    // other runs holding reservations is temporary and the next inbound message retries.
+    const limit = ctx.config.ai.monthlyBudgetUsd
+    const spent = limit > 0 && (prep.spentUsd >= limit || (prep.webchatSpentUsd ?? 0) >= limit * WEBCHAT_BUDGET_SHARE)
+    if (prep.conv.mode === 'ai' && spent) await handOffForBudget(ctx, input.workspaceId, prep.conv)
     return { status: 'budget' }
   }
   try {

@@ -26,6 +26,7 @@
     "user:create-owner": "tsx scripts/create-owner.ts",
     "db:seed": "ALLOW_DEV_SEED=1 tsx scripts/seed-dev.ts",
     "user:unlock": "tsx scripts/unlock-user.ts",
+    "user:reset-2fa": "tsx scripts/reset-2fa.ts",
     "eval:injection": "tsx scripts/eval-injection.ts",
     "load:test": "node scripts/load-test.mjs"
   },

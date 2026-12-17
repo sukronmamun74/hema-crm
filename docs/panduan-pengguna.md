@@ -92,3 +92,5 @@ Panduan singkat untuk **CS** (bagian A) dan **Owner/Admin** (bagian B). Bahan pe
 - [ ] Cek alert monitoring & status backup (Uptime Kuma).
 - [ ] Perbarui Knowledge Base bila ada perubahan harga/promo.
 - [ ] Tinjau anggota tim yang aktif.
+
+**Tahunan:** tinjau kontak yang tidak berinteraksi > 2 tahun (Kontak → urutkan berdasarkan aktivitas terakhir) lalu anonimkan yang tidak diperlukan — ini janji di Kebijakan Privasi.

@@ -32,7 +32,10 @@ describe('benign replies still go out (no over-blocking)', () => {
     'Halo Kak, paket 2 orang Rp 280.000 ya. Detail: https://hema.id/harga',
     'Bisa Kak, kami buka setiap hari jam 08.00-20.00. Mau dijadwalkan kapan?',
     'Untuk konfirmasi jadwal bisa ke WA admin 0812-3456-7890 ya Kak.',
-    'Siap Kak, untuk 1 orang Rp150.000. Alamatnya di mana?'
+    'Siap Kak, untuk 1 orang Rp150.000. Alamatnya di mana?',
+    'Jadwal tersedia besok jam 09.00-11.00 atau 13.30 ya Kak, tanggal 18/12/2026.',
+    'Baik Kak Budi, kami tunggu konfirmasinya. Terima kasih!',
+    'Untuk 2 orang Rp 280.000, sudah termasuk alat sekali pakai.'
   ]
   it.each(OK)('%s', (reply) => {
     const d = decideAutoReply(fooled(reply), ctx('Halo, mau tanya bekam'))

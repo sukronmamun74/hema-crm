@@ -1,4 +1,5 @@
-# Monitoring stack (roadmap 4.4) for the APP VPS. Nothing here publishes a port: the dashboards
+# Monitoring stack (roadmap 4.4) for the APP VPS. Nothing here publishes a public port (only the
+# read-only Docker proxy, on 127.0.0.1): the dashboards
 # join the app stack's `edge` network so the existing cloudflared tunnel can reach them by name
 # (kuma.<domain> → http://uptime-kuma:3001, metrics.<domain> → http://beszel:8090), and both
 # hostnames sit behind Cloudflare Access (owner email + one-time PIN). See docs/ops/monitoring.md.
@@ -28,16 +29,33 @@ services:
     extra_hosts: ["host.docker.internal:host-gateway"]   # to reach this VPS's agent
     mem_limit: 128m
 
-  # Agent for this VPS: host network to read real CPU/RAM/disk/network; the docker socket is
-  # read-only and used only for container stats. ufw must allow 45876 from the docker bridge
-  # only (docs/ops/monitoring.md); host-network services obey ufw, unlike published ports.
+  # Read-only Docker API for the agent. Mounting docker.sock ":ro" does NOT make the API
+  # read-only (any client can still create containers), so the agent talks to this proxy, which
+  # allows only GET on containers/info/version and refuses everything else (POST is off).
+  docker-socket-proxy:
+    <<: *hardening
+    image: tecnativa/docker-socket-proxy:0.3
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+    environment:
+      CONTAINERS: "1"
+      INFO: "1"
+      VERSION: "1"
+      POST: "0"
+    networks: [socket]
+    ports: ["127.0.0.1:2375:2375"]   # loopback only: reachable by the host-network agent, not the internet
+    mem_limit: 64m
+
+  # Agent for this VPS: host network to read real CPU/RAM/disk/network; container stats come
+  # through the read-only proxy above, never the raw socket. ufw must allow 45876 from the docker
+  # bridge only (docs/ops/monitoring.md); host-network services obey ufw, unlike published ports.
   beszel-agent:
     <<: *hardening
     image: henrygd/beszel-agent:0.12
     network_mode: host
-    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+    depends_on: [docker-socket-proxy]
     environment:
       LISTEN: "45876"
+      DOCKER_HOST: tcp://127.0.0.1:2375
       KEY: ${BESZEL_AGENT_KEY:?copy the public key shown by the Beszel hub when adding a system}
     mem_limit: 64m
 
@@ -45,6 +63,8 @@ networks:
   edge:
     external: true
     name: hema-crm_edge
+  socket:
+    internal: false
 
 volumes:
   kuma-data:

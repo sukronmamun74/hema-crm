@@ -42,6 +42,13 @@ Kenapa **WireGuard**, bukan langsung *Private Networking* Contabo: jaringan priv
    sudo systemctl enable --now wg-quick@wg0
    ping -c3 10.10.0.2   # dari VPS App
    ```
+   **Urutan boot (VPS DB):** Docker harus menunggu `wg0` aktif, kalau tidak publish `10.10.0.2:5432` gagal setelah reboot dan Postgres tidak bisa dihubungi:
+   ```bash
+   sudo mkdir -p /etc/systemd/system/docker.service.d
+   printf '[Unit]\nAfter=wg-quick@wg0.service\nWants=wg-quick@wg0.service\n' | sudo tee /etc/systemd/system/docker.service.d/after-wg.conf
+   sudo systemctl daemon-reload
+   sudo reboot   # uji sekali: setelah boot, `docker compose ps` harus menunjukkan postgres healthy
+   ```
 5. Postgres hanya di-*publish* di `10.10.0.2:5432` (lihat `docker-compose.db.yml`). Docker mem-*bypass* ufw untuk port yang dipublish, jadi **jangan** ubah menjadi `5432:5432`. Sebagai lapis kedua, di VPS DB:
    ```bash
    sudo iptables -I DOCKER-USER -p tcp --dport 5432 ! -i wg0 -j DROP

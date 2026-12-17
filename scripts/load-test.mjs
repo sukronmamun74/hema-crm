@@ -22,8 +22,27 @@ const csEmail = arg('cs-email', 'cs@hema.test')
 const csPassword = process.env.LOAD_CS_PASSWORD ?? 'Demo-Hema-2026!'
 const secret = process.env.NUXT_META_APP_SECRET
 if (!secret) throw new Error('NUXT_META_APP_SECRET is required (source .env first)')
-if (/hema\.(id|co)|https:\/\/(?!localhost)/.test(base) && !process.env.LOAD_ALLOW_REMOTE) {
-  throw new Error(`Refusing to load-test ${base}; set LOAD_ALLOW_REMOTE=1 for a staging host`)
+// Allowlist, not a denylist: only loopback, or the one staging hostname named exactly in
+// LOAD_ALLOW_REMOTE. A typo or a production hostname is refused.
+const host = new URL(base).hostname
+const allowed = ['localhost', '127.0.0.1', '[::1]', '::1']
+if (!allowed.includes(host) && host !== process.env.LOAD_ALLOW_REMOTE) {
+  throw new Error(`Refusing to load-test ${host}; only localhost or LOAD_ALLOW_REMOTE=<exact staging hostname>`)
+}
+if (/^(app\.)?hema\.(id|co\.id|co)$/i.test(host)) throw new Error(`Refusing to load-test the production host ${host}`)
+{
+  const h = await fetch(`${base}/api/health`).catch(() => null)
+  if (!h?.ok) throw new Error(`${base}/api/health is not healthy; is the server running?`)
+}
+if (process.env.NUXT_DATABASE_OWNER_URL) {
+  // Refuse a real channel: only a simulated one guarantees no message reaches a person.
+  const sql = postgres(process.env.NUXT_DATABASE_OWNER_URL, { max: 1 })
+  const [ch] = await sql`select (config->>'simulated')::boolean as simulated from channels where type = 'whatsapp' and external_id = ${phoneNumberId}`
+  await sql.end()
+  if (!ch) throw new Error(`no WhatsApp channel with phone_number_id ${phoneNumberId}`)
+  if (!ch.simulated) throw new Error(`channel ${phoneNumberId} is a real channel; load-test only against a simulated one`)
+} else {
+  console.warn('NUXT_DATABASE_OWNER_URL not set: cannot confirm the target channel is simulated; make sure it is')
 }
 
 const pct = (xs, p) => {
@@ -74,7 +93,11 @@ const ackLat = []
 let ack5xx = 0
 let ackOther = 0
 async function sendOne(i) {
-  const from = `62819${String(10000000 + (i % 500)).slice(-8)}`
+  // Senders must pass phone validation or the worker drops them (and the test measures nothing), so
+  // these are well-formed numbers in one easy-to-spot block (+628990000xxxx). The real guard against
+  // messaging a person is the target channel: it must be a simulated channel, which never calls Meta
+  // and refuses to send at all in production (outbound.ts).
+  const from = `628990000${String(1000 + (i % 500)).slice(-4)}`
   const raw = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ id: 'load', changes: [{ field: 'messages', value: { messaging_product: 'whatsapp', metadata: { phone_number_id: phoneNumberId }, contacts: [{ wa_id: from, profile: { name: `Load ${i % 500}` } }], messages: [{ id: `wamid.${tag}.${i}`, from, timestamp: String(Math.floor(Date.now() / 1000)), type: 'text', text: { body: `${tag} pesan ${i}` } }] } }] }] })
   const t = performance.now()
   const r = await fetch(`${base}/api/webhooks/whatsapp`, { method: 'POST', body: raw, headers: { 'content-type': 'application/json', 'x-hub-signature-256': `sha256=${createHmac('sha256', secret).update(raw).digest('hex')}` } }).catch(() => null)

@@ -53,7 +53,7 @@ describe('checkDraft guardrails', () => {
 })
 
 describe('hostsIn', () => {
-  it('normalizes www and case', () => expect(hostsIn('Buka WWW.Hema.ID/x dan http://a.b.com')).toEqual(['hema.id', 'a.b.com']))
+  it('normalizes www and case', () => expect(hostsIn('Buka WWW.Hema.ID/x dan http://a.b.com').sort()).toEqual(['a.b.com', 'hema.id']))
 })
 
 describe('isComplaint', () => {

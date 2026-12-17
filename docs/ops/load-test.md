@@ -2,7 +2,7 @@
 
 ## Load test
 
-Skrip: `scripts/load-test.mjs` (`pnpm load:test`). Hanya untuk lokal/staging — skrip menolak host publik kecuali `LOAD_ALLOW_REMOTE=1`, dan membuat kontak/percakapan uji (nama `Load N`, nomor `+62819…`).
+Skrip: `scripts/load-test.mjs` (`pnpm load:test`). Hanya untuk lokal/staging — skrip hanya mau menembak `localhost`/`127.0.0.1`, atau satu hostname staging yang ditulis persis di `LOAD_ALLOW_REMOTE` (mis. `LOAD_ALLOW_REMOTE=staging.hema.id`); domain produksi selalu ditolak dan `/api/health` harus sehat dulu. Skrip membuat kontak/percakapan uji (nama `Load N`, nomor `+628990000xxxx`). Nomor harus lolos validasi (nomor tidak valid dibuang worker sehingga tes tidak mengukur apa-apa), jadi pengaman agar tidak ada pesan sampai ke orang sungguhan adalah **kanal tujuan wajib kanal simulasi** (`--phone-number-id` default `100000000000001` dari seed dev): kanal simulasi tidak pernah memanggil Meta dan menolak mengirim sama sekali di mode produksi.
 
 ```bash
 set -a; . ./.env; set +a

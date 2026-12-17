@@ -40,7 +40,6 @@ jobs:
       - run: pnpm audit --prod --audit-level high
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
       - run: pnpm build
       - name: start postgres + valkey (CI-only throwaway passwords)
         run: |
@@ -58,6 +57,10 @@ jobs:
           NUXT_DATABASE_OWNER_URL: postgres://hema_owner:devowner@127.0.0.1:5432/hema
           NUXT_DATABASE_URL: postgres://hema_app:devapp@127.0.0.1:5432/hema
           NUXT_ENCRYPTION_KEY: Y2ktb25seS1lbmNyeXB0aW9uLWtleS0zMi1ieXRlcyE=
+      - name: unit tests (budget reservation needs the real Valkey; the suite fails rather than skips in CI)
+        run: pnpm test
+        env:
+          NUXT_REDIS_URL: redis://:devvalkey@127.0.0.1:6379/0
       - name: e2e (auth, RBAC, CSRF, CSP)
         run: |
           pnpm exec playwright install --with-deps chromium

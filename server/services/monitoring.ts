@@ -46,6 +46,18 @@ export function scrub(text: string): string {
     .slice(0, 1000)
 }
 
+/**
+ * Some errors quote the input that broke them: JSON SyntaxErrors echo the payload and database
+ * errors echo row values. For those only the type and SQLSTATE code leave the server.
+ */
+function errorValue(err: Error): string {
+  const code = (err as { code?: unknown }).code
+  if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return `database error (SQLSTATE ${code})`
+  if (err.name === 'PostgresError' || /postgres/i.test(err.constructor?.name ?? '')) return 'database error'
+  if (err instanceof SyntaxError) return 'syntax error in input'
+  return scrub(err.message || '')
+}
+
 function allow(key: string) {
   const now = Date.now()
   if (now - windowStart > 60_000) {
@@ -80,7 +92,7 @@ export function buildEvent(level: Level, body: { message?: string, error?: Error
     tags: { service: cfg.service, ...tags }
   }
   if (body.error) {
-    event.exception = { values: [{ type: body.error.name || 'Error', value: scrub(body.error.message || ''), stacktrace: frames(body.error.stack) }] }
+    event.exception = { values: [{ type: body.error.name || 'Error', value: errorValue(body.error), stacktrace: frames(body.error.stack) }] }
   } else {
     event.message = { formatted: scrub(body.message ?? '') }
   }

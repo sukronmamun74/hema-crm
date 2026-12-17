@@ -52,10 +52,30 @@ Saluran: grup WhatsApp/Telegram "HEMA Insiden". Alert otomatis dari Uptime Kuma,
 4. Tambahkan skenario baru ke `tests/fixtures/injection-scenarios.ts` dan perbaiki guardrail sebelum AI otomatis dinyalakan lagi.
 
 ### E. Dugaan kebocoran data / akun diambil alih (SEV-1, libatkan litar)
-1. **Kunci**: reset password & 2FA akun terdampak (`pnpm user:unlock` hanya untuk membuka kunci, bukan reset), cabut sesi: ganti `NUXT_APP_SECRET` dan restart app → semua sesi login keluar. (Jangan ganti `NUXT_ENCRYPTION_KEY` sembarangan: kunci itu mengenkripsi token kanal & rahasia 2FA di database; rotasinya butuh re-enkripsi.)
-2. Rotasi rahasia yang mungkin bocor: token Meta, `NUXT_META_APP_SECRET`, API key AI, kunci R2, password DB (lihat `security.md` §7).
+1. **Kunci akun terdampak**: `pnpm user:reset-2fa <email>` (hapus 2FA + cabut semua sesi orang itu; dia wajib pasang 2FA ulang), lalu minta dia ganti password lewat "Lupa password". `pnpm user:unlock` hanya membuka kunci login, bukan reset.
+   - Cabut sesi satu orang tanpa skrip (jalankan dengan role app):
+     ```sql
+     UPDATE sessions SET revoked_at = now()
+     WHERE user_id = (SELECT id FROM users WHERE email = 'orang@bisnis.com') AND revoked_at IS NULL;
+     ```
+   - Cabut **semua** sesi semua orang: ganti `NUXT_APP_SECRET` dan restart app. (Jangan ganti `NUXT_ENCRYPTION_KEY` sembarangan: kunci itu mengenkripsi token kanal & rahasia 2FA di database; rotasinya butuh re-enkripsi.)
+2. Rotasi rahasia yang mungkin bocor: token Meta, `NUXT_META_APP_SECRET`, API key AI, kunci R2, password DB — langkah per rahasia ada di bagian **Rotasi rahasia** di bawah dan `security.md` §10.
 3. Simpan bukti: `audit_logs` (menu Pengaturan → Log Audit, ekspor), log Cloudflare, log container. Jangan matikan server sebelum log disalin.
 4. **UU PDP**: bila data pribadi terdampak, beri tahu subjek data dan lembaga pelindungan data **paling lambat 3 × 24 jam** sejak diketahui. Isi pemberitahuan: data apa, kapan & bagaimana terjadi, upaya penanganan. Owner yang menandatangani.
+
+### Rotasi rahasia (dipakai skenario E, atau terjadwal tiap 6–12 bulan)
+Selalu: buat nilai baru → simpan di `.env` server (bukan di git/chat) → restart → cek `/api/health` + kirim pesan uji → baru cabut nilai lama.
+
+| Rahasia | Cara rotasi | Dampak |
+|---|---|---|
+| `NUXT_APP_SECRET` | `openssl rand -base64 48`, restart app & worker | Semua orang keluar dan harus masuk ulang |
+| `NUXT_META_APP_SECRET` | Meta App Dashboard → Settings → Basic → Reset App Secret | Webhook ditolak sampai `.env` diperbarui — lakukan cepat |
+| Token akses kanal (WA/IG/Messenger) | Business Manager → System User → buat token baru → Pengaturan → Kanal → hubungkan ulang; cabut token lama | Kanal mati sebentar |
+| `NUXT_AI_API_KEY` | Console Anthropic → buat key baru → `.env` → restart → hapus key lama | AI nonaktif beberapa detik |
+| Kunci R2 (backup/media) | Cloudflare → R2 → Manage API tokens → buat token baru (izin bucket yang sama) → hapus token lama | Cek backup malam berikutnya jalan |
+| Password DB (`hema_app`, `hema_owner`) | `ALTER ROLE hema_app PASSWORD '…'` sebagai superuser → perbarui `NUXT_DATABASE_URL` → restart | Koneksi terputus sebentar |
+| Kunci Turnstile | Cloudflare → Turnstile → Rotate secret → perbarui **pasangan** site key + secret | Form/widget gagal verifikasi sampai diperbarui |
+| `NUXT_ENCRYPTION_KEY` | **Jangan** diganti langsung: kunci ini mengenkripsi token kanal & rahasia 2FA di DB. Rotasi butuh re-enkripsi (minta sukron + litar), atau hubungkan ulang semua kanal dan reset 2FA semua orang | Tinggi |
 
 ### F. Backup gagal
 - Jalankan manual `scripts/server/backup-postgres.sh`, baca error. Penyebab umum: kredensial rclone kadaluarsa, disk `/tmp` penuh, container postgres mati.

@@ -14,5 +14,5 @@ describe('consent (UU PDP)', () => {
     expect(publicLeadSchema.safeParse({ name: 'Budi', phone: '081234567890' }).success).toBe(false)
     expect(publicLeadSchema.safeParse({ name: 'Budi', phone: '081234567890', consent: true }).success).toBe(true)
   })
-  it('policy version is a date', () => expect(LEGAL_VERSION).toMatch(/^\d{4}-\d{2}-\d{2}$/))
+  it('policy version is a date, with an optional same-day revision', () => expect(LEGAL_VERSION).toMatch(/^\d{4}-\d{2}-\d{2}(\.\d+)?$/))
 })
