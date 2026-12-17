@@ -22,6 +22,7 @@ import { sql } from 'drizzle-orm'
 import { purgeRetention } from '../server/services/retention'
 import { expireExports, runExport } from '../server/services/export'
 import { runAiJob } from '../server/services/ai/jobs'
+import { queueDailySummaries } from '../server/services/ai/analyst'
 import { configureMonitoring, heartbeat, reportError } from '../server/services/monitoring'
 
 const log = pino({ base: { service: 'hema-crm-worker' }, redact: { paths: REDACT_PATHS, censor: '[redacted]' } })
@@ -72,6 +73,8 @@ const workers = [
     if (job.name === 'expire-exports') await expireExports(ctx)
     if (job.name === 'purge-retention') await purgeRetention(ctx)
     // Uptime Kuma push monitor: no ping for a few minutes means the worker or Valkey is down.
+    // FR-RPT-14: Analyst Agent summaries, one AI job per workspace.
+    if (job.name === 'daily-summary') await queueDailySummaries(ctx)
     if (job.name === 'heartbeat') await heartbeat(env.NUXT_MONITORING_WORKER_HEARTBEAT_URL)
   }, { connection: redis.duplicate(), concurrency: 1 }),
   new Worker<ExportJob>(QUEUE.export, job => runExport(ctx, job.data), { connection: redis.duplicate(), concurrency: 1 })
@@ -83,6 +86,7 @@ await maintenance.upsertJobScheduler('refresh-metrics', { every: METRICS_REFRESH
 await maintenance.upsertJobScheduler('expire-exports', { every: 10 * 60_000 }, { name: 'expire-exports' })
 // Daily at 03:17 WIB.
 await maintenance.upsertJobScheduler('heartbeat', { every: 60_000 }, { name: 'heartbeat', opts: { removeOnComplete: true, removeOnFail: 10 } })
+await maintenance.upsertJobScheduler('daily-summary', { pattern: '0 7 * * *', tz: 'Asia/Jakarta' }, { name: 'daily-summary' })
 await maintenance.upsertJobScheduler('purge-retention', { pattern: '17 3 * * *', tz: 'Asia/Jakarta' }, { name: 'purge-retention' })
 
 for (const w of workers) {

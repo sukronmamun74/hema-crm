@@ -34,7 +34,9 @@ export default defineEventHandler(async (event) => {
           eq(schema.aiRuns.id, body.aiRunId), eq(schema.aiRuns.conversationId, conv.id), isNull(schema.aiRuns.usedAt)
         )).limit(1)
         const reply = (run?.output as { reply?: string | null } | null)?.reply
-        if (run && reply) await tx.update(schema.aiRuns).set({ usedAt: new Date(), edited: reply.trim() !== body.body.trim() }).where(eq(schema.aiRuns.id, run.id))
+        // Derived on the server from the text actually sent; whitespace-only changes don't count as edits (SEC-AIQ-1).
+        const norm = (t: string) => t.replace(/\s+/g, ' ').trim()
+        if (run && reply) await tx.update(schema.aiRuns).set({ usedAt: new Date(), edited: norm(reply) !== norm(body.body) }).where(and(eq(schema.aiRuns.id, run.id), isNull(schema.aiRuns.usedAt)))
       }
       return { message, conv }
     }

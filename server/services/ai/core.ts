@@ -100,7 +100,7 @@ export async function warnBudgetOnce(ctx: Pick<ServiceCtx, 'db' | 'redis' | 'con
  * Rough upper-bound cost of one run per kind (USD). Held while a run is in flight so that many
  * concurrent runs cannot all pass the budget check and overshoot it together.
  */
-export const RESERVE_USD = { draft: 0.25, auto: 1.0, followup: 0.10, intake: 0.10 } as const
+export const RESERVE_USD = { draft: 0.25, auto: 1.0, followup: 0.10, intake: 0.10, analyst: 0.10 } as const
 export type ReserveKind = keyof typeof RESERVE_USD
 /** A reservation is dropped by itself after this long, so a crashed worker cannot hold budget. */
 export const RESERVE_TTL_MS = 10 * 60_000

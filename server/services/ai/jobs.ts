@@ -4,6 +4,7 @@ import type { AiJob } from '../queues'
 import { scoreLead } from './intake'
 import { draftReply } from './responder'
 import { warnBudgetOnce } from './core'
+import { runDailySummary } from './analyst'
 
 // A burst of customer messages yields one draft: the job id is per conversation and the job
 // waits a few seconds; while it is waiting, further adds with the same id are ignored.
@@ -30,6 +31,8 @@ export async function withinAiQuota(redis: ServiceCtx['redis'], key: string, lim
 }
 
 export async function enqueueAi(ctx: Pick<ServiceCtx, 'redis'>, job: AiJob) {
+  // Analyst jobs are queued by the 07:00 scheduler only (analyst.ts), never per message.
+  if (job.kind === 'analyst') return false
   const ok = job.kind === 'draft'
     ? await withinAiQuota(ctx.redis, `draft:${job.conversationId}`, AUTO_DRAFTS_PER_HOUR)
     : await withinAiQuota(ctx.redis, `intake:${job.leadId}`, INTAKES_PER_HOUR)
@@ -43,6 +46,7 @@ export async function enqueueAi(ctx: Pick<ServiceCtx, 'redis'>, job: AiJob) {
 }
 
 export async function runAiJob(ctx: ServiceCtx, job: AiJob) {
+  if (job.kind === 'analyst') return runDailySummary(ctx, { workspaceId: job.workspaceId, day: job.day })
   const result = job.kind === 'draft'
     ? await draftReply(ctx, { workspaceId: job.workspaceId, conversationId: job.conversationId })
     : await scoreLead(ctx, { workspaceId: job.workspaceId, leadId: job.leadId })

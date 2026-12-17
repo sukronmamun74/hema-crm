@@ -1,5 +1,5 @@
 // AI layer (FR-AI-01, 09, 11). Both tables are under RLS (migration 0008).
-import { boolean, index, integer, jsonb, numeric, pgEnum, pgTable, real, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { boolean, date, index, integer, jsonb, numeric, pgEnum, pgTable, real, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { createdAt, id, updatedAt } from './_shared'
 import { users, workspaces } from './tenancy'
 import { conversations, leads } from './crm'
@@ -22,7 +22,7 @@ export const kbArticles = pgTable('kb_articles', {
   updatedAt: updatedAt()
 }, t => [index('kb_articles_ws_idx').on(t.workspaceId, t.active)])
 
-export const aiAgentEnum = pgEnum('ai_agent', ['responder', 'intake', 'followup'])
+export const aiAgentEnum = pgEnum('ai_agent', ['responder', 'intake', 'followup', 'analyst'])
 export const aiRunStatusEnum = pgEnum('ai_run_status', ['ok', 'handoff', 'blocked', 'refused', 'error', 'budget', 'disabled'])
 
 /** One model call (or a skipped one) with its cost (FR-AI-09). Never stores the prompt. */
@@ -57,3 +57,20 @@ export const aiRuns = pgTable('ai_runs', {
   index('ai_runs_ws_created_idx').on(t.workspaceId, t.createdAt),
   index('ai_runs_conv_idx').on(t.conversationId, t.createdAt)
 ])
+
+/**
+ * Analyst Agent output (FR-AI-08, FR-RPT-14): one summary per workspace per WIB day, written from
+ * aggregate metrics only (no names, numbers or message text ever reach the model). Under RLS.
+ */
+export const dailySummaries = pgTable('daily_summaries', {
+  id: id(),
+  workspaceId: ws(),
+  /** The WIB calendar day the metrics describe (yesterday, when run at 07:00). */
+  day: date('day', { mode: 'string' }).notNull(),
+  summary: text('summary').notNull(),
+  recommendations: jsonb('recommendations').$type<string[]>().notNull(),
+  /** The aggregate input exactly as sent to the model, so the owner can check the claims. */
+  metrics: jsonb('metrics').$type<Record<string, unknown>>().notNull(),
+  runId: uuid('run_id').references(() => aiRuns.id),
+  createdAt: createdAt()
+}, t => [uniqueIndex('daily_summaries_ws_day_uq').on(t.workspaceId, t.day)])

@@ -3,6 +3,7 @@ import { ROLE_LABEL } from '#shared/utils/permissions'
 
 useSeoMeta({ title: 'Dashboard — HEMA CRM' })
 const { user } = useUserSession()
+const perms = usePermissions()
 
 const range = ref<'7d' | '30d' | '90d'>('7d')
 const ranges = [
@@ -117,6 +118,10 @@ const fmtUsd = (v: number) => new Intl.NumberFormat('en-US', { style: 'currency'
         v-if="data"
         class="space-y-4"
       >
+        <DashboardDailySummaryCard
+          v-if="perms.can('reports:view_all')"
+          :can-regenerate="perms.can('ai:manage')"
+        />
         <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <DashboardKpiTile
             label="Lead baru"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { GUARD_LABEL } from '#shared/utils/guard-labels'
 import { CHANNEL_LABEL, REPORT_CHANNELS } from '#shared/schemas/reports'
 
 definePageMeta({ permission: 'reports:view' })
@@ -77,6 +78,21 @@ const agentColumns = [
   { accessorKey: 'won', header: 'Closing' },
   { id: 'revenue', header: 'Nilai closing', cell: ({ row }: { row: { original: { revenue: number } } }) => fmtIdr(row.original.revenue) }
 ]
+type Q = { version: string, total: number, unedited: number, edited: number, dismissed: number, ignored: number, blocked: number, handoff: number }
+// Percentages need a denominator worth reading: below 10 drafts only counts are shown (SEC-AIQ-3).
+const qPct = (a: number, q: Q) => (q.total >= 10 ? `${a} · ${Math.round((a / q.total) * 100)}%` : String(a))
+const versionLabel = (v: string) => v.startsWith('responder-auto') ? `Otomatis (${v.replace('responder-auto-', '')})` : `Draf (${v.replace('responder-', '')})`
+const qualityColumns = [
+  { id: 'version', header: 'Versi prompt', cell: ({ row }: { row: { original: Q } }) => versionLabel(row.original.version) },
+  { accessorKey: 'total', header: 'Jumlah' },
+  { id: 'unedited', header: 'Dipakai apa adanya', cell: ({ row }: { row: { original: Q } }) => qPct(row.original.unedited, row.original) },
+  { id: 'edited', header: 'Diedit dulu', cell: ({ row }: { row: { original: Q } }) => qPct(row.original.edited, row.original) },
+  { id: 'dismissed', header: 'Dibuang', cell: ({ row }: { row: { original: Q } }) => qPct(row.original.dismissed, row.original) },
+  { id: 'ignored', header: 'Diabaikan', cell: ({ row }: { row: { original: Q } }) => qPct(row.original.ignored, row.original) },
+  { id: 'blocked', header: 'Ditahan pengaman', cell: ({ row }: { row: { original: Q } }) => qPct(row.original.blocked, row.original) },
+  { id: 'handoff', header: 'Diserahkan ke CS', cell: ({ row }: { row: { original: Q } }) => qPct(row.original.handoff, row.original) }
+]
+const findingItems = computed(() => (data.value?.ai?.findings ?? []).map(f => ({ key: f.finding, label: GUARD_LABEL[f.finding] ?? f.finding, n: f.n })))
 const campaignColumns = [
   { accessorKey: 'campaign', header: 'Kampanye' },
   { id: 'ad', header: 'Iklan', cell: ({ row }: { row: { original: { ad: string | null } } }) => row.original.ad ?? '—' },
@@ -370,6 +386,37 @@ const campaignColumns = [
             </dl>
           </UPageCard>
         </div>
+
+        <UPageCard
+          v-if="data.ai"
+          title="Kualitas draf AI"
+          description="Apa yang dilakukan CS dengan jawaban AI, per versi prompt. Bandingkan versi baru dengan versi sebelumnya sebelum memutuskan prompt mana yang dipakai."
+          variant="subtle"
+        >
+          <UTable
+            v-if="data.ai.quality.length"
+            :data="data.ai.quality"
+            :columns="qualityColumns"
+          />
+          <p
+            v-else
+            class="text-sm text-muted py-4 text-center"
+          >
+            Belum ada jawaban AI pada periode ini.
+          </p>
+          <div
+            v-if="findingItems.length"
+            class="mt-4"
+          >
+            <p class="text-sm font-medium text-highlighted mb-2">
+              Alasan draf ditahan pengaman
+            </p>
+            <DashboardHBarList
+              :items="findingItems"
+              label="Alasan draf ditahan"
+            />
+          </div>
+        </UPageCard>
 
         <UPageCard
           v-if="data.agents.length"

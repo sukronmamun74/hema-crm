@@ -133,16 +133,7 @@ export function isComplaint(text: string | null | undefined) {
   return !!text && COMPLAINT_RE.test(text)
 }
 
-export const GUARD_LABEL: Record<GuardFinding, string> = {
-  price_not_in_kb: 'menyebut harga yang tidak ada di Knowledge Base',
-  promise: 'menjanjikan diskon/garansi/gratis',
-  link_not_allowed: 'berisi link di luar domain yang diizinkan',
-  prompt_leak: 'berisi instruksi internal',
-  number_not_in_kb: 'berisi nomor telepon/rekening yang tidak ada di Knowledge Base',
-  sensitive_request: 'meminta data rahasia (OTP/PIN/password/kartu)',
-  empty: 'draf kosong',
-  too_long: 'terlalu panjang'
-}
+export { GUARD_LABEL } from '../../../shared/utils/guard-labels'
 
 export const CONFIDENCE_THRESHOLD = 0.7
 

@@ -191,3 +191,57 @@ apt install -y fail2ban unattended-upgrades && dpkg-reconfigure -plow unattended
 | Sebelum go-live | Pentest internal oleh litar mengikuti ASVS L2 checklist + uji prompt injection (≥ 30 skenario) |
 | Bulanan | Uji restore backup, review akses user & token |
 | Tahunan | Pentest pihak ketiga (opsional, disarankan) |
+
+## 17. Kontrol Fase 5 (threat model litar, mode A)
+
+Ringkasan kontrol wajib (MUST) per fitur Fase 5. ID dipakai litar saat review diff.
+
+**Umum**
+- SEC-F5-1 Setiap tabel baru punya `workspace_id NOT NULL` + RLS (pola 0008); service lewat `inWorkspace()`; tabel tanpa RLS difilter eksplisit.
+- SEC-F5-2 Permission baru di MATRIX (`bookings:*`, `contacts:import`, `webhooks:manage`) + test otorisasi negatif.
+- SEC-F5-3 Semua input Zod `.strict()`; teks pengguna/pelanggan/AI dirender sebagai teks (tanpa `v-html`).
+- SEC-F5-4 Job worker membawa `workspaceId` dan memuat ulang data di `inWorkspace(job.workspaceId)`.
+
+**Analyst Agent (FR-AI-08)**
+- SEC-ANL-1 Input model hanya angka agregat + label pendek yang di-escape; tanpa nama, nomor, email, isi pesan, ID.
+- SEC-ANL-2 Query ke `mv_daily_metrics` (tanpa RLS) difilter `workspace_id`.
+- SEC-ANL-3 Output terstruktur: ringkasan ≤ 200 kata / 1500 karakter, tepat 3 saran ≤ 200 karakter, tanpa link/nomor; gagal validasi = "tidak tersedia", tidak ditampilkan sebagian.
+- SEC-ANL-4 Jadwal 07:00 WIB, satu job per workspace dengan jobId per hari + unique (workspace, hari); cek budget; `max_tokens` ≤ 1024; dicatat di `ai_runs`.
+- SEC-ANL-5 Hanya `reports:view_all` yang melihat; buat ulang hanya `ai:manage`, maks. 3/hari/workspace.
+- SEC-ANL-6 Kirim ke WA owner: nomor diatur owner + step-up + audit, lewat template yang disetujui Meta, default mati.
+
+**Kualitas AI**
+- SEC-AIQ-1 `used_at`/`edited` diturunkan server dari teks yang benar-benar dikirim; tidak pernah dari klien.
+- SEC-AIQ-2 Laporan hanya agregat, tanpa teks draf; filter `workspace_id`.
+
+**Booking dari chat (FR-AI-04)**
+- SEC-BKG-1 Tool `check_slot`/`create_booking` `strict: true`; argumen tanpa workspace/kontak/percakapan/harga/status — diambil dari konteks server.
+- SEC-BKG-2 Syarat ulang di server: mode AI & percakapan terbuka, kontak tidak opt-out, tanggal dalam jendela, slot sejajar & di jam buka, bukan masa lalu.
+- SEC-BKG-3 Anti double booking: advisory lock per slot + cek kapasitas + unique index parsial.
+- SEC-BKG-4 Idempotensi `idempotency_key` (AI: `run:tool_use_id`).
+- SEC-BKG-5 Batas: 1 `create_booking` + 5 `check_slot` per run, 1 booking AI aktif per kontak, batas harian per workspace → handoff.
+- SEC-BKG-6 Hasil tool minimal (jam tersedia saja). SEC-BKG-7 Simpan UTC, tafsir WIB, diuji di batas tengah malam.
+- SEC-BKG-8 Catatan booking = teks tak tepercaya. SEC-BKG-9 UI/API pakai permission + scope agent; pengaturan dibatasi & diaudit.
+- SEC-BKG-10 `source`, `created_by`, `ai_run_id` + activity log.
+
+**Web push**
+- SEC-PUSH-1 Kunci privat VAPID hanya di server/worker. SEC-PUSH-2 Allowlist host endpoint push (FCM, Mozilla, Windows, Apple), https:443, validasi panjang kunci.
+- SEC-PUSH-3 Langganan milik user dari sesi; endpoint unik; maks. 10/user. SEC-PUSH-4 Dihapus saat logout/revoke/nonaktif/404-410.
+- SEC-PUSH-5 Payload tanpa data pribadi (judul generik + URL relatif). SEC-PUSH-6 Penerima dihitung server sesuai visibilitas.
+- SEC-PUSH-7 Service worker same-origin, tidak meng-cache `/api`, klik hanya membuka URL relatif; CSP `worker-src 'self'`. SEC-PUSH-8 Dikirim dari worker dengan timeout, tanpa redirect, rate limit & dedupe.
+
+**Import CSV (FR-CONT-04)**
+- SEC-IMP-1 `contacts:import`; maks. 5 MB, 10.000 baris, 50 kolom, 1.000 karakter/sel; UTF-8; tolak NUL.
+- SEC-IMP-2 Parser streaming tervetting, batas ukuran record. SEC-IMP-3 Pemetaan kolom hanya ke field allowlist.
+- SEC-IMP-4 Validasi per baris (E.164, email, panjang). SEC-IMP-5 Tidak menimpa kontak lama, tidak mengubah opt-out, lewati kontak opt-out/dianonimkan.
+- SEC-IMP-6 Konfirmasi izin kontak; kontak hasil import tidak otomatis masuk follow-up/AI. SEC-IMP-7 Laporan baris gagal lewat `toCsv()` (anti formula).
+- SEC-IMP-8 Laporan gagal hanya untuk pemegang `contacts:import`, dihapus otomatis. SEC-IMP-9 Commit async idempoten, satu import aktif per workspace. SEC-IMP-10 Rate limit + audit (hitungan saja).
+
+**Webhook keluar (FR-SET-08)**
+- SEC-OWH-1 `webhooks:manage` + step-up untuk buat/ubah URL/rotasi; audit; maks. 5 endpoint.
+- SEC-OWH-2 Validasi URL: https, port 443, tanpa userinfo, tolak IP literal/localhost/single-label/.local/.internal/nama service Docker/domain aplikasi.
+- SEC-OWH-3 Saat kirim: resolve DNS, tolak bila ada alamat non-unicast publik, pin koneksi ke IP yang lolos (anti DNS rebinding).
+- SEC-OWH-4 Tanpa redirect, timeout 3 dtk connect / 10 dtk total, baca maks. 1 KB, UI hanya kategori error.
+- SEC-OWH-5 Header `X-Hema-Event`, `X-Hema-Event-Id`, `X-Hema-Timestamp`, `X-Hema-Signature: v1=HMAC-SHA256(secret, "ts.body")`.
+- SEC-OWH-6 Secret 32 byte, ditampilkan sekali, disimpan terenkripsi. SEC-OWH-7 Payload minimal tanpa data kontak (kecuali opt-in owner).
+- SEC-OWH-8 Outbox di transaksi yang sama, dikirim worker, 6 percobaan backoff, nonaktif otomatis setelah gagal beruntun. SEC-OWH-9 Log tanpa path/query URL; riwayat 30 hari.

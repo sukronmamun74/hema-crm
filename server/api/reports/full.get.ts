@@ -139,7 +139,8 @@ export default defineEventHandler(async (event) => {
     }
 
     // AI performance (FR-RPT-09).
-    let ai: { autoReplied: number, autoTotal: number, drafts: number, draftsUsed: number, draftsUnedited: number, handoffs: number, conversations: number, costUsd: number } | null = null
+    type QualityRow = { version: string, total: number, unedited: number, edited: number, dismissed: number, ignored: number, blocked: number, handoff: number }
+    let ai: { autoReplied: number, autoTotal: number, drafts: number, draftsUsed: number, draftsUnedited: number, handoffs: number, conversations: number, costUsd: number, quality: QualityRow[], findings: { finding: string, n: number }[] } | null = null
     if (can(user.role, 'ai:manage')) {
       const [a] = await rows(sql`
         select count(*) filter (where r.agent = 'responder' and r.prompt_version like 'responder-auto%' and r.status = 'ok' and not r.handoff) as auto_replied,
@@ -151,10 +152,30 @@ export default defineEventHandler(async (event) => {
                count(distinct r.conversation_id) as conversations,
                coalesce(sum(r.cost_usd), 0) as cost
         from ai_runs r where ${inRange(sql`r.created_at`)}`)
+      // AI quality per prompt version (Fase 5): what the CS did with each draft, so a prompt change
+      // can be compared with the one before it. Aggregates only, never draft text (SEC-AIQ-2).
+      const quality = await rows(sql`
+        select r.prompt_version as version,
+               count(*) as total,
+               count(*) filter (where r.used_at is not null and r.edited = false) as unedited,
+               count(*) filter (where r.used_at is not null and r.edited = true) as edited,
+               count(*) filter (where r.dismissed_at is not null) as dismissed,
+               count(*) filter (where r.status = 'ok' and r.used_at is null and r.dismissed_at is null and r.prompt_version not like 'responder-auto%') as ignored,
+               count(*) filter (where r.status = 'blocked') as blocked,
+               count(*) filter (where r.status = 'handoff' or r.handoff) as handoff
+        from ai_runs r where r.workspace_id = ${user.workspaceId} and r.agent = 'responder' and ${inRange(sql`r.created_at`)}
+        group by 1 order by 1`)
+      const findings = await rows(sql`
+        select f as finding, count(*) as n
+        from ai_runs r, jsonb_array_elements_text(coalesce(r.output->'findings', '[]'::jsonb)) as f
+        where r.workspace_id = ${user.workspaceId} and r.agent = 'responder' and r.status = 'blocked' and ${inRange(sql`r.created_at`)}
+        group by 1 order by 2 desc limit 8`)
       ai = {
         autoReplied: n0(a?.auto_replied), autoTotal: n0(a?.auto_total), drafts: n0(a?.drafts),
         draftsUsed: n0(a?.drafts_used), draftsUnedited: n0(a?.drafts_unedited), handoffs: n0(a?.handoffs),
-        conversations: n0(a?.conversations), costUsd: n0(a?.cost)
+        conversations: n0(a?.conversations), costUsd: n0(a?.cost),
+        quality: quality.map(q => ({ version: String(q.version), total: n0(q.total), unedited: n0(q.unedited), edited: n0(q.edited), dismissed: n0(q.dismissed), ignored: n0(q.ignored), blocked: n0(q.blocked), handoff: n0(q.handoff) })),
+        findings: findings.map(f => ({ finding: String(f.finding), n: n0(f.n) }))
       }
     }
 

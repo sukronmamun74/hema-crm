@@ -12,6 +12,7 @@ export interface FollowupJob { taskId: string, workspaceId: string }
 export type AiJob
   = | { kind: 'draft', workspaceId: string, conversationId: string, channelType?: string }
     | { kind: 'intake', workspaceId: string, leadId: string }
+    | { kind: 'analyst', workspaceId: string, day: string }
 
 export interface ExportJob { exportId: string, workspaceId: string }
 
