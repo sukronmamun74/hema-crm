@@ -1,10 +1,10 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
+import { DEFAULT_SLA_MINUTES, SLA_CHANNELS } from '#shared/schemas/settings'
 import { monthStartWib } from '../../services/ai/core'
 
 const RANGE_DAYS = { '7d': 7, '30d': 30, '90d': 90 } as const
 const querySchema = z.object({ range: z.enum(['7d', '30d', '90d']).default('7d') })
-const SLA_SECONDS = 5 * 60
 
 type Row = Record<string, unknown>
 const num = (v: unknown) => (v == null ? null : Number(v))
@@ -26,6 +26,11 @@ export default defineEventHandler(async (event) => {
 
   return withWorkspace(user.workspaceId, async (tx) => {
     const rows = async (q: ReturnType<typeof sql>) => (await tx.execute(q)) as unknown as Row[]
+    const [ws] = await rows(sql`select settings from workspaces where id = ${user.workspaceId}`)
+    const slaMap = ((ws?.settings as { slaMinutes?: Record<string, number> } | null)?.slaMinutes) ?? {}
+    // Per-channel SLA (FR-SET-03) as a CASE over the conversation channel; values are bound parameters.
+    const slaCase = sql`(case channel ${sql.join(SLA_CHANNELS.map(ch => sql`when ${ch}::channel_type then ${slaMap[ch] ?? DEFAULT_SLA_MINUTES}::int`), sql` `)} else ${DEFAULT_SLA_MINUTES}::int end)`
+    const slaMinutes = slaMap.whatsapp ?? DEFAULT_SLA_MINUTES
 
     const [leadTotals] = await rows(sql`
       select count(*) filter (where l.created_at >= ${ts(from)}) as cur,
@@ -42,12 +47,12 @@ export default defineEventHandler(async (event) => {
     // First response: first non-note reply by a person or AI after the conversation's first inbound message.
     const [frt] = await rows(sql`
       with firsts as (
-        select c.id, min(m.created_at) as first_in
+        select c.id, c.channel, min(m.created_at) as first_in
         from conversations c join messages m on m.conversation_id = c.id and m.direction = 'in'
         where true ${convOwn}
         group by c.id
       ), resp as (
-        select f.first_in,
+        select f.first_in, f.channel,
           (select min(o.created_at) from messages o where o.conversation_id = f.id and o.direction = 'out'
              and o.is_internal_note = false and o.sender_type in ('user', 'ai') and o.created_at >= f.first_in) as first_out
         from firsts f where f.first_in >= ${ts(from)}
@@ -55,7 +60,7 @@ export default defineEventHandler(async (event) => {
       select count(*) as total, count(first_out) as responded,
         percentile_cont(0.5) within group (order by extract(epoch from first_out - first_in)) filter (where first_out is not null) as median_s,
         avg(extract(epoch from first_out - first_in)) filter (where first_out is not null) as avg_s,
-        count(*) filter (where first_out is not null and first_out - first_in <= make_interval(secs => ${SLA_SECONDS})) as within_sla
+        count(*) filter (where first_out is not null and first_out - first_in <= make_interval(mins => ${slaCase})) as within_sla
       from resp`)
 
     const funnel = await rows(sql`
@@ -113,7 +118,7 @@ export default defineEventHandler(async (event) => {
         medianSeconds: num(frt?.median_s),
         avgSeconds: num(frt?.avg_s),
         withinSla: num(frt?.within_sla) ?? 0,
-        slaSeconds: SLA_SECONDS
+        slaSeconds: slaMinutes * 60
       },
       funnel: funnel.map(f => ({ id: String(f.id), name: String(f.name), kind: String(f.kind), color: String(f.color), n: Number(f.n), value: Number(f.value) })),
       sources: sources.map(s => ({ source: String(s.source), n: Number(s.n), won: Number(s.won) })),

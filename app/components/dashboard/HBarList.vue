@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // Horizontal single-hue bars: label left, value right in text ink, bar beneath. Used for funnel & sources.
-const props = defineProps<{ items: { key: string, label: string, n: number, sub?: string }[], label: string, empty?: string }>()
+const props = defineProps<{ items: { key: string, label: string, n: number, sub?: string }[], label: string, empty?: string, percentBase?: number }>()
 const max = computed(() => Math.max(1, ...props.items.map(i => i.n)))
 const total = computed(() => props.items.reduce((a, i) => a + i.n, 0))
+// Funnels show each stage against the entry count; breakdowns against their sum.
+const base = computed(() => props.percentBase || total.value)
 </script>
 
 <template>
@@ -22,7 +24,7 @@ const total = computed(() => props.items.reduce((a, i) => a + i.n, 0))
           <span class="text-default truncate">{{ it.label }}</span>
           <span class="text-highlighted font-medium tabular-nums shrink-0">
             {{ it.n }}
-            <span class="text-xs text-muted font-normal">· {{ Math.round((it.n / total) * 100) }}%</span>
+            <span class="text-xs text-muted font-normal">· {{ Math.round((it.n / base) * 100) }}%</span>
           </span>
         </div>
         <div class="h-2 rounded-full bg-elevated overflow-hidden">

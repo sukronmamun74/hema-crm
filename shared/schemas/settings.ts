@@ -13,7 +13,7 @@ export const workspaceSettingsSchema = z.object({
   businessHours: z.array(day.nullable()).length(7).nullable().optional(),
   holidays: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(60).optional(),
   outOfHoursReply: z.object({ enabled: z.boolean(), text: z.string().trim().min(1).max(500) }).strict().optional(),
-  slaMinutes: z.record(z.enum(SLA_CHANNELS), z.number().int().min(1).max(24 * 60)).optional(),
+  slaMinutes: z.partialRecord(z.enum(SLA_CHANNELS), z.number().int().min(1).max(24 * 60)).optional(),
   tags: z.array(label).max(50).optional(),
   lostReasons: z.array(label).max(30).optional()
 }).strict().refine(v => Object.keys(v).length > 0, 'Tidak ada perubahan')

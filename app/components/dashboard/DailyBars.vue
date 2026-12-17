@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Single-series column chart: one hue, no legend, per-bar hover tooltip, sr-only table view.
-const props = defineProps<{ series: { day: string, n: number }[], label: string }>()
+const props = withDefaults(defineProps<{ series: { day: string, n: number }[], label: string, unit?: string }>(), { unit: 'lead' })
 const max = computed(() => Math.max(1, ...props.series.map(s => s.n)))
 // A "nice" top tick so the gridline lands on a round number.
 const top = computed(() => {
@@ -44,7 +44,7 @@ const labelEvery = computed(() => (props.series.length <= 7 ? 1 : props.series.l
               class="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 z-10 whitespace-nowrap rounded-md bg-inverted text-inverted text-xs px-2 py-1 shadow pointer-events-none"
               role="tooltip"
             >
-              {{ fmtWeekday(s.day) }}, {{ fmtDay(s.day) }} · <strong>{{ s.n }}</strong> lead
+              {{ fmtWeekday(s.day) }}, {{ fmtDay(s.day) }} · <strong>{{ s.n }}</strong> {{ unit }}
             </div>
           </div>
         </div>
@@ -59,7 +59,7 @@ const labelEvery = computed(() => (props.series.length <= 7 ? 1 : props.series.l
     </div>
     <table class="sr-only">
       <caption>{{ label }}</caption>
-      <thead><tr><th>Tanggal</th><th>Lead baru</th></tr></thead>
+      <thead><tr><th>Tanggal</th><th>{{ unit }}</th></tr></thead>
       <tbody>
         <tr
           v-for="s in series"
