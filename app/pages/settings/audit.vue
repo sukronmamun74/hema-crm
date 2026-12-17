@@ -4,7 +4,8 @@ useSeoMeta({ title: 'Log audit — HEMA CRM' })
 
 const { data: members } = await useFetch('/api/members', { key: 'members', default: () => [] })
 const GROUPS = [
-  { label: 'Semua aksi', value: '' },
+  // Reka UI selects reject an empty-string value, so "all" uses a sentinel.
+  { label: 'Semua aksi', value: '__all' },
   { label: 'Login & akun', value: 'user.' },
   { label: 'Tim', value: 'team.' },
   { label: 'Kanal', value: 'channel.' },
@@ -17,14 +18,14 @@ const GROUPS = [
   { label: 'Knowledge base', value: 'kb.' },
   { label: 'Template', value: 'template.' }
 ]
-const filter = reactive({ userId: '__all', action: '', from: '', to: '' })
+const filter = reactive({ userId: '__all', action: '__all', from: '', to: '' })
 const userItems = computed(() => [{ label: 'Semua pengguna', value: '__all' }, ...(members.value ?? []).map(m => ({ label: m.name, value: m.id }))])
 // Dates are picked in WIB and sent as UTC instants.
 const wibStart = (d: string) => new Date(`${d}T00:00:00+07:00`).toISOString()
 const wibEnd = (d: string) => new Date(`${d}T23:59:59.999+07:00`).toISOString()
 const query = computed(() => ({
   userId: filter.userId === '__all' ? undefined : filter.userId,
-  action: filter.action || undefined,
+  action: filter.action === '__all' ? undefined : filter.action,
   from: filter.from ? wibStart(filter.from) : undefined,
   to: filter.to ? wibEnd(filter.to) : undefined
 }))
