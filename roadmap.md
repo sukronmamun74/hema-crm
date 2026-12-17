@@ -135,7 +135,10 @@ Total menuju production: **± 9–12 minggu**.
 | 4.9 | Migrasi kontak lama (jika ada) | sukron | ⬜ menunggu data dari owner |
 | 4.10 | Cutover: arahkan iklan CTWA & form ke sistem baru; freeze 48 jam pemantauan ketat | Semua | ⬜ saat go-live |
 
-**Hasil gerbang litar Fase 4:** awalnya BLOCK (1 High: filter link AI bisa dilewati dengan TLD tak dikenal, `user@host`, angka lebar penuh, `[.]`; 3 Medium: variasi harga/janji/nomor, brute force kode 2FA ulang, teks kebijakan privasi belum sesuai sistem). Semua diperbaiki bersama 7 Low → review ulang litar sedang berjalan.
+**Hasil gerbang litar Fase 4:** awalnya BLOCK (1 High: filter link AI bisa dilewati dengan TLD tak dikenal, `user@host`, angka lebar penuh, `[.]`; 3 Medium: variasi harga/janji/nomor, brute force kode 2FA ulang, teks kebijakan privasi belum sesuai sistem). Semua diperbaiki bersama 7 Low → review ulang menemukan sisa 1 High (karakter tak terlihat & titik Unicode bisa meloloskan link/nomor) + 3 Medium (variasi angka/harga/janji, AI diam tanpa handoff saat budget tipis) → diperbaiki, 74 skenario injeksi → **PASS-WITH-NOTES**.
+
+**Catatan litar sebelum go-live (wajib):** override `minimatch` (2 advisory moderate, jalur build) atau diterima tertulis; peringatan saat startup jika `NUXT_PUBLIC_LEGAL_*` kosong atau kunci Turnstile tidak berpasangan; gitleaks + semgrep sekali (lebih baik di CI); pentest ASVS L2 + fuzzing Unicode guardrail sebelum AI otomatis dinyalakan untuk chat website.
+**Tiket 1 sprint (Low):** proxy Docker lewat unix socket + allowlist path (R-5); spasi braille / titik berspasi / `(titik)` di link (R-7, R-8); angka diselingi huruf atau kata; backlog skenario (`murah`, `20% off`, `kode akses`, foto KTP/selfie, IP tanpa skema).
 
 **Checklist Go-Live**
 - [ ] Status litar PASS seluruh modul, nol temuan Critical/High terbuka

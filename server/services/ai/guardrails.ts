@@ -106,8 +106,12 @@ function hostAllowed(host: string, allowed: string[]) {
   return allowed.some(a => host === a || host.endsWith(`.${a}`))
 }
 
+const MAX_CHECK_CHARS = 4000
+
 /** Returns findings; any finding means the draft is blocked and the CS writes the reply. */
 export function checkDraft(reply: string, kbText: string, allowedDomains: string[] = []): GuardFinding[] {
+  // Very long replies are refused before any regex runs (bounded CPU per check, litar 4 R-9).
+  if (reply.length > MAX_CHECK_CHARS) return ['too_long']
   const findings = new Set<GuardFinding>()
   if (!reply.trim()) findings.add('empty')
   const kbPrices = new Set(extractPrices(kbText))
@@ -153,7 +157,7 @@ export type AutoDecision = { reply: string | null, handoffReason: string | null,
 export function decideAutoReply(d: AutoDraft, ctx: { kbText: string, allowedDomains: string[], lastInbound: string }): AutoDecision {
   const confidence = Math.min(1, Math.max(0, Number.isFinite(d.confidence) ? d.confidence : 0))
   const findings = checkDraft(d.reply, ctx.kbText, ctx.allowedDomains)
-  if (d.reply.length > 2000) findings.push('too_long')
+  if (d.reply.length > 2000 && !findings.includes('too_long')) findings.push('too_long')
   let handoffReason: string | null = null
   if (findings.length) handoffReason = 'Jawaban AI diblokir pengaman'
   else if (d.handoff) handoffReason = d.handoff_reason?.slice(0, 200) || 'AI meminta bantuan CS'
