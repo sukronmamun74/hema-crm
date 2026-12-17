@@ -1,7 +1,7 @@
 // Realtime inbox updates over SSE (FR-INBOX-02) with a 15 s polling fallback.
 // Events contain IDs only; listeners refetch what they need through the API.
 export interface RealtimeEvent {
-  type: 'message.created' | 'message.status' | 'conversation.updated' | 'lead.updated' | 'followup.updated' | 'ai.draft' | 'ai.budget' | 'poll'
+  type: 'message.created' | 'message.status' | 'conversation.updated' | 'lead.updated' | 'followup.updated' | 'ai.draft' | 'ai.budget' | 'booking.updated' | 'poll'
   conversationId?: string
   messageId?: string
   leadId?: string
@@ -30,7 +30,7 @@ function stopPolling() {
 function connect() {
   if (source || import.meta.server) return
   source = new EventSource('/api/stream')
-  const types: RealtimeEvent['type'][] = ['message.created', 'message.status', 'conversation.updated', 'lead.updated', 'followup.updated', 'ai.draft', 'ai.budget']
+  const types: RealtimeEvent['type'][] = ['message.created', 'message.status', 'conversation.updated', 'lead.updated', 'followup.updated', 'ai.draft', 'ai.budget', 'booking.updated']
   for (const t of types) {
     source.addEventListener(t, (ev) => {
       try {

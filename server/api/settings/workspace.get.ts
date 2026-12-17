@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm'
+import { bookingConfig } from '../../services/bookings'
 import { DEFAULT_LOST_REASONS, DEFAULT_OUT_OF_HOURS_TEXT, DEFAULT_SLA_MINUTES } from '#shared/schemas/settings'
 
 // Business settings (FR-SET-01..03, 06). Everyone signed in may read them: tags, lost reasons
@@ -17,6 +18,7 @@ export default defineEventHandler(async (event) => {
     outOfHoursReply: s.outOfHoursReply ?? { enabled: false, text: DEFAULT_OUT_OF_HOURS_TEXT },
     slaMinutes: { whatsapp: DEFAULT_SLA_MINUTES, instagram: DEFAULT_SLA_MINUTES, messenger: DEFAULT_SLA_MINUTES, webchat: DEFAULT_SLA_MINUTES, ...s.slaMinutes },
     tags: s.tags ?? [],
-    lostReasons: s.lostReasons ?? DEFAULT_LOST_REASONS
+    lostReasons: s.lostReasons ?? DEFAULT_LOST_REASONS,
+    booking: bookingConfig(s)
   }
 })

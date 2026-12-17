@@ -13,6 +13,7 @@ const items = computed<NavigationMenuItem[][]>(() => [[
   { label: 'Lead', icon: 'i-lucide-target', to: '/leads' },
   { label: 'Kontak', icon: 'i-lucide-users', to: '/contacts' },
   { label: 'Follow-up', icon: 'i-lucide-alarm-clock', to: '/followups' },
+  ...(can('bookings:view') ? [{ label: 'Booking', icon: 'i-lucide-calendar-days', to: '/bookings' }] : []),
   { label: 'Laporan', icon: 'i-lucide-chart-column', to: '/reports' },
   ...(can('ai:manage') ? [{ label: 'AI', icon: 'i-lucide-sparkles', to: '/ai' }] : [])
 ], [

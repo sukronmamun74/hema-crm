@@ -16,6 +16,8 @@ export default defineEventHandler(async (event) => {
   const visible = async (e: DomainEvent) => {
     if (e.workspaceId !== current.workspaceId) return false
     if (e.type === 'ai.budget') return can(current.role, 'ai:manage')
+    // Bookings: a bare 'something changed' ping; the list API applies the agent scope.
+    if (e.type === 'booking.updated') return can(current.role, 'bookings:view')
     // Lead/follow-up events: only for leads this user may see (no IDs of others' leads).
     if (!e.conversationId) {
       if (!e.leadId || can(current.role, 'leads:view_all')) return true

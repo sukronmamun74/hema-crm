@@ -20,8 +20,13 @@ const form = reactive({
   oohText: '',
   sla: {} as Record<string, number>,
   tags: [] as string[],
-  lostReasons: [] as string[]
+  lostReasons: [] as string[],
+  booking: { enabled: false, slotMinutes: 60, capacity: 1, horizonDays: 30, leadTimeHours: 2, aiEnabled: false, aiStatus: 'pending' as 'pending' | 'confirmed', aiDailyCap: 30 }
 })
+const AI_STATUS_ITEMS = [
+  { label: 'Menunggu konfirmasi tim (disarankan)', value: 'pending' },
+  { label: 'Langsung terkonfirmasi', value: 'confirmed' }
+]
 function load() {
   const d = data.value
   if (!d) return
@@ -37,6 +42,7 @@ function load() {
   form.sla = { ...d.slaMinutes }
   form.tags = [...d.tags]
   form.lostReasons = [...d.lostReasons]
+  form.booking = { ...d.booking }
 }
 watch(data, load, { immediate: true })
 
@@ -59,7 +65,9 @@ async function save() {
         outOfHoursReply: { enabled: form.oohEnabled, text: form.oohText },
         slaMinutes: form.sla,
         tags: form.tags,
-        lostReasons: form.lostReasons
+        lostReasons: form.lostReasons,
+        // Sent only when changed, so each change is audited once (booking.settings_changed).
+        ...(JSON.stringify(form.booking) !== JSON.stringify(data.value?.booking) ? { booking: form.booking } : {})
       }
     })
     toast.add({ title: 'Pengaturan disimpan', color: 'success' })
@@ -237,6 +245,94 @@ async function save() {
           class="w-full"
         />
       </UFormField>
+    </UPageCard>
+
+    <UPageCard
+      id="booking"
+      title="Booking jadwal"
+      description="Pelanggan bisa dibuatkan jadwal oleh CS, atau oleh AI di mode otomatis. Jam booking mengikuti jam kerja di atas (08.00–20.00 bila tidak dibatasi)."
+      variant="outline"
+    >
+      <USwitch
+        v-model="form.booking.enabled"
+        label="Aktifkan booking"
+      />
+      <div
+        v-if="form.booking.enabled"
+        class="grid sm:grid-cols-2 gap-4"
+      >
+        <UFormField
+          label="Durasi satu sesi"
+          hint="menit"
+        >
+          <UInputNumber
+            v-model="form.booking.slotMinutes"
+            :min="15"
+            :max="480"
+            :step="15"
+          />
+        </UFormField>
+        <UFormField
+          label="Kapasitas per jam mulai"
+          hint="booking sekaligus"
+        >
+          <UInputNumber
+            v-model="form.booking.capacity"
+            :min="1"
+            :max="100"
+          />
+        </UFormField>
+        <UFormField
+          label="Bisa dipesan sampai"
+          hint="hari ke depan"
+        >
+          <UInputNumber
+            v-model="form.booking.horizonDays"
+            :min="1"
+            :max="60"
+          />
+        </UFormField>
+        <UFormField
+          label="Paling cepat"
+          hint="jam sebelum sesi"
+        >
+          <UInputNumber
+            v-model="form.booking.leadTimeHours"
+            :min="0"
+            :max="72"
+          />
+        </UFormField>
+      </div>
+      <template v-if="form.booking.enabled">
+        <USeparator />
+        <USwitch
+          v-model="form.booking.aiEnabled"
+          label="AI boleh membuat booking di percakapan mode otomatis"
+          description="AI hanya menawarkan jam yang masih kosong, satu booking per pelanggan, dan menyerahkan ke CS bila ragu."
+        />
+        <div
+          v-if="form.booking.aiEnabled"
+          class="grid sm:grid-cols-2 gap-4"
+        >
+          <UFormField label="Status booking dari AI">
+            <USelect
+              v-model="form.booking.aiStatus"
+              :items="AI_STATUS_ITEMS"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            label="Batas booking AI per hari"
+            hint="lebih dari ini diserahkan ke CS"
+          >
+            <UInputNumber
+              v-model="form.booking.aiDailyCap"
+              :min="1"
+              :max="200"
+            />
+          </UFormField>
+        </div>
+      </template>
     </UPageCard>
 
     <div class="flex justify-end">

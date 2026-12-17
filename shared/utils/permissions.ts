@@ -31,7 +31,12 @@ const MATRIX = {
   'team:view': ['owner', 'admin'],
   'team:manage': ['owner', 'admin'],
   'audit:view': ['owner', 'admin'],
-  'settings:manage': ['owner', 'admin']
+  'settings:manage': ['owner', 'admin'],
+  // Fase 5 booking (security.md §17 SEC-BKG): agents see/manage only bookings of contacts they can see.
+  'bookings:view': ['owner', 'admin', 'supervisor', 'agent'],
+  'bookings:view_all': ['owner', 'admin', 'supervisor'],
+  'bookings:manage': ['owner', 'admin', 'supervisor', 'agent'],
+  'bookings:settings': ['owner', 'admin']
 } as const satisfies Record<string, readonly AppRole[]>
 
 export type Permission = keyof typeof MATRIX

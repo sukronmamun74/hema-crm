@@ -16,6 +16,26 @@ export interface WorkspaceSettings {
   slaMinutes?: Record<string, number>
   tags?: string[]
   lostReasons?: string[]
+  /** Fase 5 booking from chat (FR-AI-04). Missing = booking off. */
+  booking?: BookingSettings
+}
+
+export interface BookingSettings {
+  enabled: boolean
+  /** Length of one appointment and the grid start times sit on. */
+  slotMinutes: number
+  /** Appointments that may share one start time (e.g. number of therapists). */
+  capacity: number
+  /** How far ahead customers may book, in days. */
+  horizonDays: number
+  /** Minimum notice before a slot, in hours. */
+  leadTimeHours: number
+  /** Let the AI (AI mode) check and book slots in chat. */
+  aiEnabled: boolean
+  /** AI bookings start as pending until a CS confirms, or confirmed straight away. */
+  aiStatus: 'pending' | 'confirmed'
+  /** AI bookings per workspace per day before the AI hands off instead. */
+  aiDailyCap: number
 }
 
 export const workspaces = pgTable('workspaces', {

@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
-import { and, desc, eq, isNull } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import * as schema from '../../db/schema'
 import type { ServiceCtx } from '../context'
@@ -15,6 +15,7 @@ import { RESPONDER_AUTO_VERSION, RESPONDER_VERSION, responderAutoSystem, respond
 import type { BetaContentBlockParam, BetaMessageParam, BetaTool, BetaToolResultBlockParam } from '@anthropic-ai/sdk/resources/beta/messages/messages'
 import { createOutboundMessage, enqueueOutbound } from '../outbound'
 import { canSendFreeText } from '../window'
+import { BOOKING_TOOLS, bookingSystemAddon, loadBookingContext, newBookingState, runBookingTool } from './booking-tools'
 
 const MAX_MSG_CHARS = 1000
 
@@ -256,6 +257,11 @@ async function autoReply(ctx: ServiceCtx, input: { workspaceId: string, conv: Co
   let kbUsed: string[] = []
   let error: string | null = null
   let refused = false
+  const booking = await loadBookingContext(ctx, input.workspaceId)
+  const bState = newBookingState()
+  const tools = booking.on ? [...AUTO_TOOLS, ...BOOKING_TOOLS] : AUTO_TOOLS
+  const system: { type: 'text', text: string }[] = [{ type: 'text', text: responderAutoSystem(input.businessName) }]
+  if (booking.on) system.push({ type: 'text', text: bookingSystemAddon(booking) })
 
   try {
     for (let turn = 0; turn < AUTO_MAX_TURNS; turn++) {
@@ -268,8 +274,8 @@ async function autoReply(ctx: ServiceCtx, input: { workspaceId: string, conv: Co
         // conversation between tool turns.
         cache_control: { type: 'ephemeral' },
         output_config: { effort: 'low', format: betaZodOutputFormat(DraftSchema) },
-        system: [{ type: 'text', text: responderAutoSystem(input.businessName) }],
-        tools: AUTO_TOOLS,
+        system,
+        tools,
         tool_choice: { type: 'auto' },
         messages
       })
@@ -300,8 +306,14 @@ async function autoReply(ctx: ServiceCtx, input: { workspaceId: string, conv: Co
             const hits = q.success ? await inWorkspace(ctx.db, input.workspaceId, tx => searchKb(tx, q.data.query.slice(0, 100))) : []
             for (const h of hits) seen.set(h.id, h)
             results.push({ type: 'tool_result', tool_use_id: block.id, content: q.success ? kbXml(hits) : 'Input tidak valid', is_error: !q.success })
-          } else {
+          } else if (block.name === 'search_kb') {
             results.push({ type: 'tool_result', tool_use_id: block.id, content: 'Batas pencarian tercapai. Jawab dengan informasi yang ada atau serahkan ke CS.', is_error: true })
+          } else if (block.name === 'check_slot' || block.name === 'create_booking') {
+            const o = await runBookingTool(ctx, { workspaceId: input.workspaceId, conv: input.conv, leadId: input.lead?.id ?? null }, booking, bState, block)
+            results.push(o.result)
+            if (o.handoff && !handoffReason) handoffReason = o.handoff
+          } else {
+            results.push({ type: 'tool_result', tool_use_id: block.id, content: 'Alat tidak dikenal.', is_error: true })
           }
         }
         if (handoffReason) break
@@ -356,7 +368,7 @@ async function autoReply(ctx: ServiceCtx, input: { workspaceId: string, conv: Co
       conversationId: input.conv.id,
       leadId: input.lead?.id ?? null,
       model,
-      promptVersion: RESPONDER_AUTO_VERSION,
+      promptVersion: booking.on ? `${RESPONDER_AUTO_VERSION}-booking` : RESPONDER_AUTO_VERSION,
       inputTokens: totals.input,
       outputTokens: totals.output,
       cacheReadTokens: totals.cacheRead,
@@ -371,8 +383,11 @@ async function autoReply(ctx: ServiceCtx, input: { workspaceId: string, conv: Co
       usedAt: msg && reply ? new Date() : null,
       edited: msg && reply ? false : null,
       dismissedAt: msg && reply ? null : new Date(),
-      output: { reply, autoSent: !!(msg && reply), messageId: msg?.id ?? null, handoffReason: handoff ? (handoffReason ?? 'Percakapan diambil alih CS') : null, findings, kbUsed, searches }
+      output: { reply, autoSent: !!(msg && reply), messageId: msg?.id ?? null, handoffReason: handoff ? (handoffReason ?? 'Percakapan diambil alih CS') : null, findings, kbUsed, searches, bookingIds: bState.bookingIds }
     }).returning({ id: schema.aiRuns.id })
+    if (bState.bookingIds.length) {
+      await tx.update(schema.bookings).set({ aiRunId: run!.id }).where(and(eq(schema.bookings.workspaceId, input.workspaceId), inArray(schema.bookings.id, bState.bookingIds)))
+    }
     await tx.insert(schema.activities).values({
       workspaceId: input.workspaceId, actorType: 'ai', verb: handoff ? 'ai.handoff' : 'ai.replied', objectType: 'conversation', objectId: input.conv.id,
       meta: { runId: run!.id, status, reason: handoff ? handoffReason : null }
@@ -386,6 +401,7 @@ async function autoReply(ctx: ServiceCtx, input: { workspaceId: string, conv: Co
   }
   if (outcome.handoff) await publish(ctx.redis, { type: 'conversation.updated', workspaceId: input.workspaceId, conversationId: input.conv.id, assigneeId: outcome.assigneeId })
   await publish(ctx.redis, { type: 'ai.draft', workspaceId: input.workspaceId, conversationId: input.conv.id, assigneeId: outcome.assigneeId })
+  for (const bookingId of bState.bookingIds) await publish(ctx.redis, { type: 'booking.updated', workspaceId: input.workspaceId, bookingId })
   return { status, runId: outcome.runId }
 }
 
